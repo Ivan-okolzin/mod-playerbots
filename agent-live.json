@@ -1,14 +1,14 @@
 {
   "module": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
-  "workflow": "96524cc66ea715f8a625a2faa4795797cc6f2669",
+  "workflow": "64572b055f5e93372086d9ece93aa66094c9f5cf",
   "installed": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
   "agents": [
     {
       "name": "Основной реалм",
       "task": "Сервисы и NPC",
-      "event": "Проверены 18 модулей. Для Beastmaster выбрана версия без перезаписи заклинаний при входе.",
+      "event": "Чистая сборка 18 сервисов и NPC. Ревизии ядра и Playerbots сохранены.",
       "active": false,
-      "time": "2026-12-18T22:32:30+05:00"
+      "time": "2026-12-18T22:39:58+05:00"
     }
   ],
   "target": "main",
