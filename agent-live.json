@@ -6,14 +6,34 @@
     {
       "name": "Основной реалм",
       "task": "Сервисы и NPC",
-      "event": "Сборка Windows и проверка запуска пройдены. Проверяются комплект и настройки сервисов.",
+      "event": "Готово на ASUS. Восстановлены Buffmaster, оба банка и аукционный бот. Проверены 19 дополнительных модулей, доступность мира и 100 случайных ботов.",
       "active": false,
-      "time": "2026-12-18T23:54:47+05:00"
+      "time": "2026-12-19T00:11:03+05:00"
     }
   ],
   "target": "main",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "core": "e7e2e288e7d9ec30e2dfe6f417178a95986fcbb2",
-  "verified_at": "2026-12-18T21:57:19+05:00",
-  "status": "Проверка сборки"
+  "verified_at": "2026-12-19T00:11:03+05:00",
+  "services": {
+    "mod-npc-buffer": "532a6ba80c31b673338fcdb747cb2226bec4887e",
+    "mod-reagent-bank": "62c265338ceba10fb754394413e6c4c61cedf9de",
+    "mod-improved-bank": "89fc606fe6945f201f15f8a3bbc61d01552ea94c",
+    "mod-npc-enchanter": "af32add66eafc0e0eb8775999e76ceed75f18b74",
+    "mod-transmog": "f07686bf6a86412ba31502522bdc141266b8647d",
+    "mod-npc-beastmaster": "03de2d3b231f89dbb801135060ede27697a2c07c",
+    "mod-morphsummon": "b1fc9db72b5acbdd30639a131fe84da53c82d8f2",
+    "mod-warlock-pet-rename": "33942ff7787a9f6909164977ce02d2d10139cef2",
+    "mod-queue-list-cache": "27279f247af0c932962f512d3fc261aefb8dc195",
+    "mod-top-arena": "0cef3e349c93d95ef6fc9f9ffa45772a4f338257",
+    "mod-npc-spectator": "8c9683a2bd8dcb901cc5338342376b15df9e244b",
+    "mod-desertion-warnings": "ed1b7e26869d520b7627c289d461fbc5d040be6a",
+    "mod-racial-trait-swap": "8ae1e6fab13b4660eed76aca8fce998a18343048",
+    "mod-npc-talent-template": "930a097b2bf594c2ee03aaf7e363999204ba8126",
+    "mod-boss-announcer": "d206190617552ca04540d14b1098cd3717a94c36",
+    "mod-fireworks-on-level": "e5c58542996e0f1ad3410ebdb7cff9ed9d52e3d6",
+    "mod-who-logged": "3f439d0aa56d3a4782dee1467f1bdcb16b35aa2f",
+    "mod-better-item-reloading": "24617d0f94d0bc6d24993e4581661af5c7629b5e",
+    "mod-ah-bot-plus": "5561885b8b44456a09c7536b2725ea3416da790c"
+  }
 }
