@@ -28,8 +28,17 @@
         }
         return row;
       }));
-      el('live-release').textContent = 'Модуль ' + state.module.slice(0,8) + ' · ' +
-        (state.installed === state.module ? 'Готово на ASUS' : 'Последняя подтверждённая версия ASUS ' + (state.installed || 'неизвестна').slice(0,8));
+      const verified = state.target === 'main' && state.installed === state.module;
+      const release = el('live-release');
+      const status = state.status || (verified ? 'Готово на ASUS' : 'Ожидает проверки');
+      const label = state.target === 'main' ? 'Основной реалм' : 'AC-stage';
+      release.textContent = [label, status, 'Модуль ' + state.module.slice(0,8)].join(' · ');
+      if (state.installed && state.target === 'main') {
+        const link = document.createElement('a');
+        link.href = 'https://github.com/Ivan-okolzin/mod-playerbots/commit/' + encodeURIComponent(state.installed);
+        link.textContent = [state.version, state.installed.slice(0,8)].filter(Boolean).join(' · ');
+        release.append(' · Установлено ', link);
+      }
       try {
         const runs = await read(api + '/workflows/windows_runtime.yml/runs?per_page=1&head_sha=' + encodeURIComponent(state.workflow));
         const run = runs.workflow_runs[0];
