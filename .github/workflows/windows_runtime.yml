@@ -16,6 +16,7 @@ jobs:
       CTOOLS_BUILD: all
       # Public repository, exact commit and expected template. Existing realms supply their own SQL.
       SERVICE_MODULES: |
+        NathanHandley/mod-ah-bot-plus 5561885b8b44456a09c7536b2725ea3416da790c mod_ahbot.conf
         Gozzim/mod-npc-spectator 8c9683a2bd8dcb901cc5338342376b15df9e244b npc_spectator.conf
         ZhengPeiRu21/mod-reagent-bank 62c265338ceba10fb754394413e6c4c61cedf9de reagent_bank.conf
         azerothcore/mod-better-item-reloading 24617d0f94d0bc6d24993e4581661af5c7629b5e -
@@ -34,6 +35,7 @@ jobs:
         azerothcore/mod-who-logged 3f439d0aa56d3a4782dee1467f1bdcb16b35aa2f who-logged.conf
         silviu20092/mod-improved-bank 89fc606fe6945f201f15f8a3bbc61d01552ea94c mod_improved_bank.conf
         silviu20092/mod-warlock-pet-rename 33942ff7787a9f6909164977ce02d2d10139cef2 -
+      AH_FIX: f685832994c825f90aa5a3dc0e1620aa568e875b
       CXXFLAGS: "-WX -wd4996 -wd4244 -wd4267 -wd4305"
 
     steps:
@@ -61,6 +63,7 @@ jobs:
             [[ "$repo" =~ ^[a-zA-Z0-9_-]+/mod-[a-zA-Z0-9_-]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]
             module="a/modules/${repo#*/}"
             git init -q "$module"
+            git -C "$module" config core.autocrlf false
             for attempt in 1 2 3; do
               git -C "$module" fetch -q --no-tags --depth=1 "https://github.com/$repo.git" "$sha" && break
               sleep "$((attempt * 3))"
@@ -69,6 +72,13 @@ jobs:
             test "$(git -C "$module" rev-parse HEAD)" = "$sha"
             if [[ "$config" != "-" ]]; then test -f "$module/conf/$config.dist"; fi
           done <<< "$SERVICE_MODULES"
+
+          # Preserve the old pricing and listing rules. Apply only the upstream bounds and buyer fixes.
+          ah=a/modules/mod-ah-bot-plus
+          git -C "$ah" fetch --no-tags --depth=2 https://github.com/NathanHandley/mod-ah-bot-plus.git "$AH_FIX"
+          git -C "$ah" diff "$AH_FIX^" "$AH_FIX" -- src/ > "$RUNNER_TEMP/auction-fix.patch"
+          git -C "$ah" apply --index "$RUNNER_TEMP/auction-fix.patch"
+          test "$(git -C "$ah" diff --cached --name-only | wc -l)" -eq 2
 
           # This revision contains two definitions of the same script loader. Keep the licensed one.
           mv a/modules/mod-desertion-warnings/src/DesertionWarnings_loader.cpp "$RUNNER_TEMP/duplicate-loader.cpp"
@@ -239,6 +249,7 @@ jobs:
             if ($config -ne '-') { Copy-Item "$source\conf\$config.dist" runtime/modules }
             $revisions += "$name=$commit"
           }
+          $revisions += "auction-fix=$env:AH_FIX"
           $revisions | Set-Content runtime/revisions.txt
 
       - name: Resolve runtime imports and write ZIP
@@ -322,7 +333,7 @@ jobs:
             if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Checksum mismatch for $file" }
           }
           $world = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path worldserver.exe).Path))
-          foreach ($key in 'buff_npc','npc_reagent_banker','npc_improved_bank','npc_enchantment','npc_transmogrifier') {
+          foreach ($key in 'buff_npc','npc_reagent_banker','npc_improved_bank','npc_enchantment','npc_transmogrifier','AuctionHouseBot.EnableSeller') {
             if (!$world.Contains($key)) { throw "Missing NPC handler $key" }
           }
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
