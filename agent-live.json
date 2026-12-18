@@ -1,14 +1,14 @@
 {
   "module": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
-  "workflow": "fbc47474088e91a234f202fb16230c2f0788b560",
+  "workflow": "96524cc66ea715f8a625a2faa4795797cc6f2669",
   "installed": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
   "agents": [
     {
       "name": "Основной реалм",
       "task": "Сервисы и NPC",
-      "event": "Собираются сервисы и NPC, включая Buffmaster и оба банка. Рабочая версия пока без изменений.",
+      "event": "Проверены 18 модулей. Для Beastmaster выбрана версия без перезаписи заклинаний при входе.",
       "active": false,
-      "time": "2026-12-18T22:28:14+05:00"
+      "time": "2026-12-18T22:32:30+05:00"
     }
   ],
   "target": "main",
