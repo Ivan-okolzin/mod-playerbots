@@ -138,9 +138,6 @@ jobs:
 
           C:\openssl\bin\openssl.exe version
 
-      - name: ccache
-        uses: hendrikmuhs/ccache-action@v1.2.13
-
       - name: Create AzerothCore CI config
         shell: bash
         working-directory: C:\ac
@@ -151,6 +148,7 @@ jobs:
           CCOMPILERC="cl"
           CCOMPILERCXX="cl"
 
+          AC_CCACHE=false
           CTYPE="Release"
           CSCRIPTS="static"
           CMODULES="static"
