@@ -23,7 +23,7 @@ jobs:
         azerothcore/mod-desertion-warnings ed1b7e26869d520b7627c289d461fbc5d040be6a desertion-warnings.conf
         azerothcore/mod-fireworks-on-level e5c58542996e0f1ad3410ebdb7cff9ed9d52e3d6 mod_customserver.conf
         azerothcore/mod-morphsummon b1fc9db72b5acbdd30639a131fe84da53c82d8f2 morphsummon.conf
-        azerothcore/mod-npc-beastmaster 99dbd9b73f63c39b0773c575bea7a8add8049ccf mod_npc_beastmaster.conf
+        azerothcore/mod-npc-beastmaster 03de2d3b231f89dbb801135060ede27697a2c07c mod_npc_beastmaster.conf
         azerothcore/mod-npc-buffer 532a6ba80c31b673338fcdb747cb2226bec4887e npc_buffer.conf
         azerothcore/mod-npc-enchanter af32add66eafc0e0eb8775999e76ceed75f18b74 npc_enchanter.conf
         azerothcore/mod-npc-talent-template 930a097b2bf594c2ee03aaf7e363999204ba8126 npc_talent_template.conf
