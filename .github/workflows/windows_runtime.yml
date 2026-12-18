@@ -3,11 +3,6 @@ on:
   push:
     branches: [ci/windows-runtime-legacy]
   workflow_dispatch:
-    inputs:
-      reuse_build_45450573446:
-        description: Repackage the successful build job from run 45450573446
-        type: boolean
-        default: false
 permissions:
   contents: read
   actions: read
@@ -19,11 +14,30 @@ jobs:
       BOOST_ROOT: C:\local\boost_1_87_0
       CMAKE_GENERATOR: Ninja
       CTOOLS_BUILD: all
+      # Public repository, exact commit and expected template. Existing realms supply their own SQL.
+      SERVICE_MODULES: |
+        Gozzim/mod-npc-spectator 8c9683a2bd8dcb901cc5338342376b15df9e244b npc_spectator.conf
+        ZhengPeiRu21/mod-reagent-bank 62c265338ceba10fb754394413e6c4c61cedf9de reagent_bank.conf
+        azerothcore/mod-better-item-reloading 24617d0f94d0bc6d24993e4581661af5c7629b5e -
+        azerothcore/mod-boss-announcer d206190617552ca04540d14b1098cd3717a94c36 mod_boss_announcer.conf
+        azerothcore/mod-desertion-warnings ed1b7e26869d520b7627c289d461fbc5d040be6a desertion-warnings.conf
+        azerothcore/mod-fireworks-on-level e5c58542996e0f1ad3410ebdb7cff9ed9d52e3d6 mod_customserver.conf
+        azerothcore/mod-morphsummon b1fc9db72b5acbdd30639a131fe84da53c82d8f2 morphsummon.conf
+        azerothcore/mod-npc-beastmaster 99dbd9b73f63c39b0773c575bea7a8add8049ccf mod_npc_beastmaster.conf
+        azerothcore/mod-npc-buffer 532a6ba80c31b673338fcdb747cb2226bec4887e npc_buffer.conf
+        azerothcore/mod-npc-enchanter af32add66eafc0e0eb8775999e76ceed75f18b74 npc_enchanter.conf
+        azerothcore/mod-npc-talent-template 930a097b2bf594c2ee03aaf7e363999204ba8126 npc_talent_template.conf
+        azerothcore/mod-queue-list-cache 27279f247af0c932962f512d3fc261aefb8dc195 QueueListCache.conf
+        azerothcore/mod-racial-trait-swap 8ae1e6fab13b4660eed76aca8fce998a18343048 RacialTraitSwap.conf
+        azerothcore/mod-top-arena 0cef3e349c93d95ef6fc9f9ffa45772a4f338257 modarenatop.conf
+        azerothcore/mod-transmog f07686bf6a86412ba31502522bdc141266b8647d transmog.conf
+        azerothcore/mod-who-logged 3f439d0aa56d3a4782dee1467f1bdcb16b35aa2f who-logged.conf
+        silviu20092/mod-improved-bank 89fc606fe6945f201f15f8a3bbc61d01552ea94c mod_improved_bank.conf
+        silviu20092/mod-warlock-pet-rename 33942ff7787a9f6909164977ce02d2d10139cef2 -
       CXXFLAGS: "-WX -wd4996 -wd4244 -wd4267 -wd4305"
 
     steps:
       - name: Checkout AzerothCore
-        if: ${{ !inputs.reuse_build_45450573446 }}
         uses: actions/checkout@v4
         with:
           repository: 'mod-playerbots/azerothcore-wotlk'
@@ -32,15 +46,34 @@ jobs:
           path: a
 
       - name: Checkout Playerbot Module
-        if: ${{ !inputs.reuse_build_45450573446 }}
         uses: actions/checkout@v4
         with:
           persist-credentials: false
           ref: 133a2b10a90b8679e3ae7768dfeadfee1a1e0b90
           path: a/modules/mod-playerbots
 
+      - name: Fetch pinned services and NPCs
+        shell: bash
+        run: |
+          set -euo pipefail
+          while read -r repo sha config; do
+            [[ -n "$repo" ]] || continue
+            [[ "$repo" =~ ^[a-zA-Z0-9_-]+/mod-[a-zA-Z0-9_-]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]
+            module="a/modules/${repo#*/}"
+            git init -q "$module"
+            for attempt in 1 2 3; do
+              git -C "$module" fetch -q --no-tags --depth=1 "https://github.com/$repo.git" "$sha" && break
+              sleep "$((attempt * 3))"
+            done
+            git -C "$module" checkout -q --detach "$sha"
+            test "$(git -C "$module" rev-parse HEAD)" = "$sha"
+            if [[ "$config" != "-" ]]; then test -f "$module/conf/$config.dist"; fi
+          done <<< "$SERVICE_MODULES"
+
+          # This revision contains two definitions of the same script loader. Keep the licensed one.
+          mv a/modules/mod-desertion-warnings/src/DesertionWarnings_loader.cpp "$RUNNER_TEMP/duplicate-loader.cpp"
+
       - name: Move source tree to short path
-        if: ${{ !inputs.reuse_build_45450573446 }}
         shell: powershell
         run: |
           if (Test-Path C:\ac) {
@@ -106,11 +139,9 @@ jobs:
           C:\openssl\bin\openssl.exe version
 
       - name: ccache
-        if: ${{ !inputs.reuse_build_45450573446 }}
         uses: hendrikmuhs/ccache-action@v1.2.13
 
       - name: Create AzerothCore CI config
-        if: ${{ !inputs.reuse_build_45450573446 }}
         shell: bash
         working-directory: C:\ac
         run: |
@@ -136,7 +167,6 @@ jobs:
           arch: x64
 
       - name: Build
-        if: ${{ !inputs.reuse_build_45450573446 }}
         shell: bash
         working-directory: C:\ac
         run: |
@@ -169,7 +199,6 @@ jobs:
           ./acore.sh compiler build
 
       - name: Package runtime
-        if: ${{ !inputs.reuse_build_45450573446 }}
         shell: pwsh
         run: |
           $root = New-Item -Type Directory runtime
@@ -198,32 +227,21 @@ jobs:
             New-Item -Force -Type Directory (Split-Path $dest) | Out-Null
             Copy-Item $_.FullName $dest
           }
-          @("core=$(git -C C:\ac rev-parse HEAD)", "module=$(git -C C:\ac\modules\mod-playerbots rev-parse HEAD)", "workflow=$env:GITHUB_SHA") | Set-Content runtime/revisions.txt
-
-      - uses: actions/download-artifact@v4
-        if: inputs.reuse_build_45450573446
-        with:
-          name: windows-runtime
-          path: previous
-          run-id: 45450573446
-          github-token: ${{ github.token }}
-
-      - name: Verify and unpack previously compiled runtime
-        if: inputs.reuse_build_45450573446
-        shell: pwsh
-        run: |
-          Expand-Archive previous/windows-runtime.zip runtime
-          Push-Location runtime
-          foreach ($line in Get-Content SHA256SUMS) {
-            $hash,$file = $line -split '  ',2
-            if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Checksum mismatch for $file" }
+          $revisions = @("core=$(git -C C:\ac rev-parse HEAD)", "module=$(git -C C:\ac\modules\mod-playerbots rev-parse HEAD)", "workflow=$env:GITHUB_SHA")
+          $loader = (Get-ChildItem C:\ac\var -Recurse -Filter ModulesLoader.cpp |
+            Where-Object { $_.Directory.Name -eq 'static' } | Get-Content -Raw) -join "\n"
+          foreach ($line in ($env:SERVICE_MODULES.Trim() -split '\r?\n')) {
+            $repo,$sha,$config = $line.Trim() -split '\s+'
+            $name = $repo.Split('/')[1]
+            $source = "C:\ac\modules\$name"
+            $commit = git -C $source rev-parse HEAD
+            if ($LASTEXITCODE -or $sha -ne $commit) { throw "Unexpected revision for $name" }
+            $call = 'Add' + $name.Replace('-', '_') + 'Scripts();'
+            if (!$loader.Contains("    $call")) { throw "Missing static registration for $name" }
+            if ($config -ne '-') { Copy-Item "$source\conf\$config.dist" runtime/modules }
+            $revisions += "$name=$commit"
           }
-          $revisions = Get-Content revisions.txt
-          foreach ($pin in 'module=133a2b10a90b8679e3ae7768dfeadfee1a1e0b90','core=e7e2e288e7d9ec30e2dfe6f417178a95986fcbb2') {
-            if ($pin -notin $revisions) { throw "Missing revision $pin" }
-          }
-          Remove-Item SHA256SUMS
-          Pop-Location
+          $revisions | Set-Content runtime/revisions.txt
 
       - name: Resolve runtime imports and write ZIP
         shell: pwsh
@@ -304,6 +322,10 @@ jobs:
           foreach ($line in Get-Content SHA256SUMS) {
             $hash,$file = $line -split '  ',2
             if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Checksum mismatch for $file" }
+          }
+          $world = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path worldserver.exe).Path))
+          foreach ($key in 'buff_npc','npc_reagent_banker','npc_improved_bank','npc_enchantment','npc_transmogrifier') {
+            if (!$world.Contains($key)) { throw "Missing NPC handler $key" }
           }
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:OPENSSL_MODULES = $pwd.Path
