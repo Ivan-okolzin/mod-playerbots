@@ -1,20 +1,20 @@
 {
   "module": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
-  "workflow": "a3f04d6a2e7f23bf4ae47c4f416a5e4c739d0770",
+  "workflow": "c27135d906ea13fd1ba74b97d3de214538caaed7",
   "installed": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
   "agents": [
     {
       "name": "Основной реалм",
-      "task": "Сервисы и NPC",
-      "event": "Готово на ASUS. Восстановлены Buffmaster, оба банка и аукционный бот. Проверены 19 дополнительных модулей, доступность мира и 100 случайных ботов.",
+      "task": "AzerothQuest RU",
+      "event": "Готово на ASUS. Добавлены 110 заданий на русском в 20 локациях и 34 квестовых предмета. Опыт ×2, золото ×4 до 60-го уровня. Проверены вход, игровой мир и 100 ботов.",
       "active": false,
-      "time": "2026-12-19T00:11:03+05:00"
+      "time": "2026-12-20T00:36:17+05:00"
     }
   ],
   "target": "main",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "core": "e7e2e288e7d9ec30e2dfe6f417178a95986fcbb2",
-  "verified_at": "2026-12-19T00:11:03+05:00",
+  "verified_at": "2026-12-20T00:36:17+05:00",
   "services": {
     "mod-npc-buffer": "532a6ba80c31b673338fcdb747cb2226bec4887e",
     "mod-reagent-bank": "62c265338ceba10fb754394413e6c4c61cedf9de",
@@ -34,6 +34,15 @@
     "mod-fireworks-on-level": "e5c58542996e0f1ad3410ebdb7cff9ed9d52e3d6",
     "mod-who-logged": "3f439d0aa56d3a4782dee1467f1bdcb16b35aa2f",
     "mod-better-item-reloading": "24617d0f94d0bc6d24993e4581661af5c7629b5e",
-    "mod-ah-bot-plus": "5561885b8b44456a09c7536b2725ea3416da790c"
+    "mod-ah-bot-plus": "5561885b8b44456a09c7536b2725ea3416da790c",
+    "mod-ale": "84b85cc55980dbf67d596f3d5cb34ded10c59102",
+    "mod-azerothquest-pack": "bf5a0728034bea0b43a7b69a66917eb9a79d1f88"
+  },
+  "quest_pack": {
+    "language": "ruRU",
+    "sql_sha256": "de268eefcec80ea3051659b8953f08cbba04a6d9c08a659f789846efee803bc7",
+    "quests": 110,
+    "items": 34,
+    "zones": 20
   }
 }
