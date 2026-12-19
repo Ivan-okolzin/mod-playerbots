@@ -1,0 +1,811 @@
+diff --git a/src/IndividualProgression.cpp b/src/IndividualProgression.cpp
+index e60adda..1c9e844 100644
+--- a/src/IndividualProgression.cpp
++++ b/src/IndividualProgression.cpp
+@@ -146,7 +146,7 @@ uint8 IndividualProgression::GetAccountProgression(uint32 accountId)
+     return progressionLevel;
+ }
+ 
+-void IndividualProgression::RemovePlayerAchievement(uint16 playerGUID, uint16 achievementId)
++void IndividualProgression::RemovePlayerAchievement(uint32 playerGUID, uint16 achievementId)
+ {
+ 	if (playerGUID && achievementId)
+     {
+@@ -202,7 +202,7 @@ bool IndividualProgression::isAttuned(Player* player)
+ 
+ bool IndividualProgression::isExcludedFromProgression(Player* player)
+ {
+-    if (!player || !sIndividualProgression->excludeAccounts)
++    if (!player || !player->GetSession() || !excludeAccounts)
+         return false;
+ 
+     std::string accountName;
+@@ -213,7 +213,7 @@ bool IndividualProgression::isExcludedFromProgression(Player* player)
+ 
+ void IndividualProgression::SyncBotsProgressionToLeader(Group* group)
+ {
+-    if (!group)
++    if (!enabled || !group)
+         return;
+ 
+     ObjectGuid leaderGuid = group->GetLeaderGUID();
+@@ -966,16 +966,18 @@ void IndividualProgression::checkKillProgression(Player* killer, Creature* kille
+ 
+ void IndividualProgression::UpdateProgressionQuests(Player* player)
+ {
+-    if (!player || !player->IsInWorld())
++    if (!enabled || !player || !player->IsInWorld() || !sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
+         return;
+     
+-	// remove all hidden progression quests
++    // Keep already-earned markers intact on login and map changes.
+     for (uint8 i = PROGRESSION_MOLTEN_CORE; i <= PROGRESSION_WOTLK_TIER_5; ++i)
+     {
+         uint32 PROGRESSION_QUEST = 66000;
+         PROGRESSION_QUEST = PROGRESSION_QUEST + i;
+ 
+-        if (player->GetQuestStatus(PROGRESSION_QUEST) == QUEST_STATUS_REWARDED)
++        if (player->GetQuestStatus(PROGRESSION_QUEST) == QUEST_STATUS_REWARDED &&
++            !hasPassedProgression(player, static_cast<ProgressionState>(i)) &&
++            sObjectMgr->GetQuestTemplate(PROGRESSION_QUEST))
+             player->RemoveRewardedQuest(PROGRESSION_QUEST);
+     }
+ 
+@@ -989,6 +991,8 @@ void IndividualProgression::UpdateProgressionQuests(Player* player)
+         if ((sIndividualProgression->hasPassedProgression(player, PROGRESSION_STATE)) && (player->GetQuestStatus(PROGRESSION_QUEST) != QUEST_STATUS_REWARDED))
+         {
+             Quest const* quest = sObjectMgr->GetQuestTemplate(PROGRESSION_QUEST);
++            if (!quest)
++                continue;
+ 
+             player->AddQuest(quest, nullptr);
+             player->CompleteQuest(PROGRESSION_QUEST);
+@@ -1017,7 +1021,7 @@ void IndividualProgression::CleanUpVanillaPvpTitles(Player* player)
+ 
+     TeamId teamId = player->GetTeamId(true);
+     uint32 kills = player->GetUInt32Value(PLAYER_FIELD_LIFETIME_HONORABLE_KILLS);
+-    uint16 playerGUID = player->GetGUID().GetCounter();
++    uint32 playerGUID = player->GetGUID().GetCounter();
+     const uint32 PVP_QUEST = 66100;
+ 
+     IppPvPTitles const pvpTitlesList[14] =
+diff --git a/src/IndividualProgression.h b/src/IndividualProgression.h
+index 7cd605d..6b8067c 100644
+--- a/src/IndividualProgression.h
++++ b/src/IndividualProgression.h
+@@ -409,7 +409,7 @@ public:
+     void CleanUpVanillaPvpTitles(Player* player);
+     void AwardEarnedVanillaPvpTitles(Player* player);
+     static void LoadCustomProgressionEntries(const std::string& customProgressionString);
+-    static void RemovePlayerAchievement(uint16 playerGUID, uint16 achievementId);
++    static void RemovePlayerAchievement(uint32 playerGUID, uint16 achievementId);
+     static void AdjustStats(Player* player, float computedPowerAdjustment, float computedHealthAdjustment);
+     static float ComputeVanillaAdjustment(uint8 playerLevel, float configAdjustmentValue);
+     static uint8 GetAccountProgression(uint32 accountId);
+diff --git a/src/IndividualProgressionAwareness.cpp b/src/IndividualProgressionAwareness.cpp
+index c90f638..d9998dc 100644
+--- a/src/IndividualProgressionAwareness.cpp
++++ b/src/IndividualProgressionAwareness.cpp
+@@ -256,7 +256,7 @@ public:
+ class npc_ipp_we : public CreatureScript
+ {
+ public:
+-    npc_ipp_we() : CreatureScript("npc_ipp_we") { }
++    explicit npc_ipp_we(char const* name = "npc_ipp_we") : CreatureScript(name) { }
+ 
+     struct npc_ipp_weAI: ScriptedAI
+     {
+@@ -752,6 +752,8 @@ void AddSC_mod_individual_progression_awareness()
+     new gobject_ipp_tbc_t4();         // Shattered Sun
+     new gobject_ipp_wotlk();
+     new npc_ipp_preaq();              // Cenarion Hold NPCs
++    // The repack binds commanders 15700/15701 to this name instead of npc_ipp_we.
++    new npc_ipp_we("npc_mod_war_effort_quartermaster");
+     new npc_ipp_we();                 // War Effort NPCs in cities
+ 	new npc_ipp_aq();
+     new npc_ipp_aqwewar();            // only visible during AQ war effort and AQ war
+diff --git a/src/IndividualProgressionPlayer.cpp b/src/IndividualProgressionPlayer.cpp
+index 3fa0374..369f622 100644
+--- a/src/IndividualProgressionPlayer.cpp
++++ b/src/IndividualProgressionPlayer.cpp
+@@ -7,7 +7,10 @@ class IndividualPlayerProgression : public PlayerScript
+ private:
+     static bool IsTBCRaceStartingZone(uint32 mapid, float x, float y, float z)
+     {
+-        Map const *map = sMapMgr->FindMap(mapid, 0);
++        Map const* map = sMapMgr->FindMap(mapid, 0);
++        if (!map)
++            return false;
++
+         uint32 zoneId = map->GetZoneId(0, x, y, z);
+         return (zoneId == ZONE_AZUREMYST || zoneId == ZONE_BLOODMYST || zoneId == ZONE_GHOSTLANDS ||
+                 zoneId == ZONE_EVERSONG || zoneId == ZONE_EXODAR || zoneId == ZONE_SILVERMOON ||
+@@ -25,7 +28,8 @@ public:
+         if (!player || !player->IsInWorld())
+             return;
+ 
+-        if (!sIndividualProgression->isExcludedFromProgression(player))
++        bool const excluded = sIndividualProgression->isExcludedFromProgression(player);
++        if (!excluded)
+         {
+             if (player->getClass() == CLASS_DEATH_KNIGHT && sIndividualProgression->deathKnightStartingProgression && !sIndividualProgression->hasPassedProgression(player, static_cast<ProgressionState>(sIndividualProgression->deathKnightStartingProgression)))
+             {
+@@ -40,13 +44,13 @@ public:
+             sIndividualProgression->UpdateProgressionQuests(player);
+         }
+ 
+-        if (sIndividualProgression->ExcludedAccountsEarnPvPTitles || !sIndividualProgression->isExcludedFromProgression(player))
++        if (sIndividualProgression->ExcludedAccountsEarnPvPTitles || !excluded)
+         {
+             sIndividualProgression->AwardEarnedVanillaPvpTitles(player);
+             sIndividualProgression->CleanUpVanillaPvpTitles(player);
+         }
+ 
+-		if (sIndividualProgression->isExcludedFromProgression(player))
++        if (excluded)
+         {
+             if (player->GetLevel() <= IP_LEVEL_VANILLA)
+             {
+@@ -124,7 +128,7 @@ public:
+         sIndividualProgression->CheckAdjustments(player);
+     }
+ 
+-    void OnPlayerResurrect(Player* player, float /*restore_percent*/, bool /*applySickness*/) override
++    void OnPlayerResurrect(Player* player, float /*restore_percent*/, bool& /*applySickness*/) override
+     {
+         if (!player || !player->IsInWorld())
+             return;
+@@ -157,7 +161,8 @@ public:
+             if (player)
+             {
+                 uint32 originalXpValue = quest->XPValue(quest->GetQuestLevel() == -1 ? player->GetLevel() : quest->GetQuestLevel());
+-                xpValue *= vanillaXpValue * 1.0 / originalXpValue;
++                if (originalXpValue)
++                    xpValue *= vanillaXpValue * 1.0 / originalXpValue;
+             }
+         }
+     }
+@@ -258,7 +263,10 @@ public:
+                 // The player may be in the Azuremyst area which is on the outlands map - check the area ID
+                 return IsTBCRaceStartingZone(mapid, x, y, z);
+             }
+-            Map const *map = sMapMgr->FindMap(mapid, 0);
++            Map const* map = sMapMgr->FindMap(mapid, 0);
++            if (!map)
++                return false;
++
+             uint32 zoneId = map->GetZoneId(0, x, y, z);
+             if (!sIndividualProgression->hasPassedProgression(player, PROGRESSION_TBC_TIER_4) && zoneId == ZONE_QUELDANAS)
+             {
+@@ -329,7 +337,7 @@ public:
+ 
+     void OnPlayerCompleteQuest(Player* player, Quest const* quest) override
+     {
+-        if (!player || !player->IsInWorld() || !sIndividualProgression->enabled || sIndividualProgression->isExcludedFromProgression(player))
++        if (!quest || !player || !player->IsInWorld() || !sIndividualProgression->enabled || sIndividualProgression->isExcludedFromProgression(player))
+             return;
+ 
+         switch (quest->GetQuestId())
+@@ -384,6 +392,9 @@ public:
+             return true;
+ 		
+         Player* otherPlayer = ObjectAccessor::FindPlayerByName(membername, false);
++        if (!otherPlayer)
++            return !sIndividualProgression->enforceGroupRules;
++
+         uint8 currentState = player->GetPlayerSetting("mod-individual-progression", SETTING_PROGRESSION_STATE).value;
+         uint8 otherPlayerState = otherPlayer->GetPlayerSetting("mod-individual-progression", SETTING_PROGRESSION_STATE).value;
+ 
+@@ -496,6 +507,9 @@ public:
+             return false;
+ 
+         Player* groupLeader = ObjectAccessor::FindPlayerByLowGUID(group->GetLeaderGUID().GetCounter());
++        if (!groupLeader)
++            return !sIndividualProgression->enabled || !sIndividualProgression->enforceGroupRules;
++
+         uint8 currentState = player->GetPlayerSetting("mod-individual-progression", SETTING_PROGRESSION_STATE).value;
+         uint8 otherPlayerState = groupLeader->GetPlayerSetting("mod-individual-progression", SETTING_PROGRESSION_STATE).value;
+ 
+@@ -583,7 +597,7 @@ public:
+         if (!player || !player->IsInWorld() || !newArea)
+             return;
+ 
+-        uint32 mapid = player->GetMap()->GetId();
++        uint32 mapid = player->GetMapId();
+ 
+         if (mapid && mapid == MAP_OUTLAND) // prevent entering Sun's Reach Harbor in Quel'Danas without proper progression
+         {
+@@ -723,10 +737,12 @@ private:
+         auto bp2 = static_cast<int32>(hpAdjustment);
+ 
+         pet->RemoveAura(ABSORB_SPELL);
+-        pet->CastCustomSpell(pet, ABSORB_SPELL, &bp1, nullptr, nullptr, false);
++        if (bp1)
++            pet->CastCustomSpell(pet, ABSORB_SPELL, &bp1, nullptr, nullptr, false);
+ 
+         pet->RemoveAura(HP_AURA_SPELL);
+-        pet->CastCustomSpell(pet, HP_AURA_SPELL, &bp2, nullptr, nullptr, false);
++        if (bp2)
++            pet->CastCustomSpell(pet, HP_AURA_SPELL, &bp2, nullptr, nullptr, false);
+     }
+ 
+ public:
+@@ -749,7 +765,7 @@ public:
+     void ModifyHealReceived(Unit* /*target*/, Unit *healer, uint32 &heal, SpellInfo const *spellInfo) override
+     {
+         // Skip potions, bandages, percentage based heals like Rune Tap, etc.
+-        if (!sIndividualProgression->enabled || spellInfo->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES) || spellInfo->Mechanic == MECHANIC_BANDAGE)
++        if (!sIndividualProgression->enabled || !spellInfo || spellInfo->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES) || spellInfo->Mechanic == MECHANIC_BANDAGE)
+         {
+             return;
+         }
+diff --git a/src/cs_individualProgression.cpp b/src/cs_individualProgression.cpp
+index 57b2773..4bd8859 100644
+--- a/src/cs_individualProgression.cpp
++++ b/src/cs_individualProgression.cpp
+@@ -17,9 +17,9 @@ public:
+         static ChatCommandTable ipTable =
+         {
+             { "get",    HandleGetIndividualProgressionCommand,    SEC_GAMEMASTER,    Console::Yes },
+-            { "set",    HandleSetIndividualProgressionCommand,    SEC_GAMEMASTER,    Console::Yes },
+-            { "tele",   HandleTeleIndividualProgressionCommand,   SEC_GAMEMASTER,    Console::Yes },
+-            { "setbot", HandleSetBotIndividualProgressionCommand, SEC_GAMEMASTER,    Console::Yes },
++            { "set",    HandleSetIndividualProgressionCommand,    SEC_GAMEMASTER,    Console::No },
++            { "tele",   HandleTeleIndividualProgressionCommand,   SEC_GAMEMASTER,    Console::No },
++            { "setbot", HandleSetBotIndividualProgressionCommand, SEC_GAMEMASTER,    Console::No },
+         };
+ 
+         static ChatCommandTable commandTable =
+@@ -35,7 +35,7 @@ public:
+         if (!currentState || !progressionLevel || !target || !target->IsInWorld())
+             return;
+ 	
+-        uint16 playerGUID = target->GetGUID().GetCounter();
++        uint32 playerGUID = target->GetGUID().GetCounter();
+ 
+         for (uint8 i = progressionLevel; i < currentState; ++i)
+         {
+@@ -96,9 +96,10 @@ public:
+ 
+     static bool HandleGetIndividualProgressionCommand(ChatHandler* handler, Optional<PlayerIdentifier> player)
+     {
+-        player = PlayerIdentifier::FromTargetOrSelf(handler);
+-		
+-        if (!player)
++        if (!player && handler->GetSession())
++            player = PlayerIdentifier::FromTargetOrSelf(handler);
++
++        if (!player || !player->IsConnected())
+         {
+             handler->SendSysMessage("Player not found.");
+             return false;
+@@ -124,9 +125,11 @@ public:
+         }
+ 
+         player = PlayerIdentifier::FromTargetOrSelf(handler);
++        if (!player || !player->IsConnected())
++            return false;
++
+         Player* target = player->GetConnectedPlayer();
+         std::string playername = target->GetName();
+-        // uint16 playerGUID = target->GetGUID().GetCounter();
+         uint8 currentState = target->GetPlayerSetting("mod-individual-progression", SETTING_PROGRESSION_STATE).value;
+         uint32 currentArea = target->GetAreaId();
+ 
+@@ -190,6 +193,9 @@ public:
+         }
+ 
+         player = PlayerIdentifier::FromTargetOrSelf(handler);
++        if (!player || !player->IsConnected())
++            return false;
++
+         Player* target = player->GetConnectedPlayer();
+         uint32 progressionLevel = target->GetPlayerSetting("mod-individual-progression", SETTING_PROGRESSION_STATE).value;
+         std::string playername = target->GetName();
+diff --git a/src/naxx40Scripts/boss_gothik.h b/src/naxx40Scripts/boss_gothik.h
+index afc8294..3faded6 100644
+--- a/src/naxx40Scripts/boss_gothik.h
++++ b/src/naxx40Scripts/boss_gothik.h
+@@ -404,7 +404,12 @@ public:
+                     {
+                         me->CastSpell(me, SPELL_TELEPORT_LIVE, false);
+                     }
+-                    me->GetThreatMgr().resetAggro(NotOnSameSide(me));
++                    {
++                        NotOnSameSide otherSide(me);
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetModifiableThreatList())
++                            if (otherSide(ref->GetVictim()))
++                                me->GetThreatMgr().ClearThreat(ref->GetVictim());
++                    }
+                     if (Unit* pTarget = SelectTarget(SelectTargetMethod::MaxDistance, 0))
+                     {
+                         me->GetThreatMgr().AddThreat(pTarget, 100.0f);
+diff --git a/src/naxx40Scripts/boss_gothik_40.h b/src/naxx40Scripts/boss_gothik_40.h
+index e8e45d0..2c1b84b 100644
+--- a/src/naxx40Scripts/boss_gothik_40.h
++++ b/src/naxx40Scripts/boss_gothik_40.h
+@@ -232,7 +232,12 @@ public:
+                     {
+                         me->CastSpell(me, SPELL_TELEPORT_LIVE, false);
+                     }
+-                    me->GetThreatMgr().resetAggro(NotOnSameSide(me));
++                    {
++                        NotOnSameSide otherSide(me);
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetModifiableThreatList())
++                            if (otherSide(ref->GetVictim()))
++                                me->GetThreatMgr().ClearThreat(ref->GetVictim());
++                    }
+                     if (Unit* pTarget = SelectTarget(SelectTargetMethod::MaxDistance, 0))
+                     {
+                         me->GetThreatMgr().AddThreat(pTarget, 100.0f);
+diff --git a/src/naxx40Scripts/boss_kelthuzad.h b/src/naxx40Scripts/boss_kelthuzad.h
+index e5434a8..ad8ea1e 100644
+--- a/src/naxx40Scripts/boss_kelthuzad.h
++++ b/src/naxx40Scripts/boss_kelthuzad.h
+@@ -389,15 +389,11 @@ public:
+                 case EVENT_DETONATE_MANA:
+                     {
+                         std::vector<Unit*> unitList;
+-                        ThreatContainer::StorageType const& threatList = me->GetThreatMgr().GetThreatList();
+-                        for (auto itr : threatList)
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
+                         {
+-                            if (itr->getTarget()->IsPlayer()
+-                                    && itr->getTarget()->getPowerType() == POWER_MANA
+-                                    && itr->getTarget()->GetPower(POWER_MANA))
+-                                    {
+-                                        unitList.push_back(itr->getTarget());
+-                                    }
++                            Unit* target = ref->GetVictim();
++                            if (!ref->IsOffline() && target->IsPlayer() && target->getPowerType() == POWER_MANA && target->GetPower(POWER_MANA))
++                                unitList.push_back(target);
+                         }
+                         if (!unitList.empty())
+                         {
+diff --git a/src/naxx40Scripts/boss_kelthuzad_40.h b/src/naxx40Scripts/boss_kelthuzad_40.h
+index ddbfd5a..1bb9bcf 100644
+--- a/src/naxx40Scripts/boss_kelthuzad_40.h
++++ b/src/naxx40Scripts/boss_kelthuzad_40.h
+@@ -267,15 +267,11 @@ public:
+                 case EVENT_DETONATE_MANA:
+                     {
+                         std::vector<Unit*> unitList;
+-                        ThreatContainer::StorageType const& threatList = me->GetThreatMgr().GetThreatList();
+-                        for (auto itr : threatList)
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
+                         {
+-                            if (itr->getTarget()->IsPlayer()
+-                                    && itr->getTarget()->getPowerType() == POWER_MANA
+-                                    && itr->getTarget()->GetPower(POWER_MANA))
+-                                    {
+-                                        unitList.push_back(itr->getTarget());
+-                                    }
++                            Unit* target = ref->GetVictim();
++                            if (!ref->IsOffline() && target->IsPlayer() && target->getPowerType() == POWER_MANA && target->GetPower(POWER_MANA))
++                                unitList.push_back(target);
+                         }
+                         if (!unitList.empty())
+                         {
+diff --git a/src/naxx40Scripts/boss_patchwerk.h b/src/naxx40Scripts/boss_patchwerk.h
+index 858236f..28ca2b6 100644
+--- a/src/naxx40Scripts/boss_patchwerk.h
++++ b/src/naxx40Scripts/boss_patchwerk.h
+@@ -106,11 +106,13 @@ public:
+                         std::list<Unit*> meleeRangeTargets;
+                         Unit* finalTarget = nullptr;
+                         uint8 counter = 0;
+-                        auto i = me->GetThreatMgr().GetThreatList().begin();
+-                        for (; i != me->GetThreatMgr().GetThreatList().end(); ++i, ++counter)
++                        // Adding threat changes the ordering, so iterate a sorted snapshot.
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetModifiableThreatList())
+                         {
+-                            // Gather all units with melee range
+-                            Unit* target = (*i)->getTarget();
++                            if (ref->IsOffline())
++                                continue;
++
++                            Unit* target = ref->GetVictim();
+                             if (me->IsWithinMeleeRange(target))
+                             {
+                                 meleeRangeTargets.push_back(target);
+@@ -120,6 +122,7 @@ public:
+                             {
+                                 me->AddThreat(target, 500.0f);
+                             }
++                            ++counter;
+                         }
+                         counter = 0;
+                         std::list<Unit*, std::allocator<Unit*>>::iterator itr;
+diff --git a/src/naxx40Scripts/boss_patchwerk_40.h b/src/naxx40Scripts/boss_patchwerk_40.h
+index 4d6d455..1919b9c 100644
+--- a/src/naxx40Scripts/boss_patchwerk_40.h
++++ b/src/naxx40Scripts/boss_patchwerk_40.h
+@@ -81,11 +81,13 @@ public:
+                         std::list<Unit*> meleeRangeTargets;
+                         Unit* finalTarget = nullptr;
+                         uint8 counter = 0;
+-                        auto i = me->GetThreatMgr().GetThreatList().begin();
+-                        for (; i != me->GetThreatMgr().GetThreatList().end(); ++i, ++counter)
++                        // Adding threat changes the ordering, so iterate a sorted snapshot.
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetModifiableThreatList())
+                         {
+-                            // Gather all units with melee range
+-                            Unit* target = (*i)->getTarget();
++                            if (ref->IsOffline())
++                                continue;
++
++                            Unit* target = ref->GetVictim();
+                             if (me->IsWithinMeleeRange(target))
+                             {
+                                 meleeRangeTargets.push_back(target);
+@@ -95,6 +97,7 @@ public:
+                             {
+                                 me->AddThreat(target, 500.0f);
+                             }
++                            ++counter;
+                         }
+                         counter = 0;
+                         std::list<Unit*, std::allocator<Unit*>>::iterator itr;
+diff --git a/src/naxx40Scripts/boss_sapphiron.h b/src/naxx40Scripts/boss_sapphiron.h
+index 71c0565..8ff8c68 100644
+--- a/src/naxx40Scripts/boss_sapphiron.h
++++ b/src/naxx40Scripts/boss_sapphiron.h
+@@ -1,6 +1,7 @@
+ #ifndef BOSS_SAPPHIRON_H_
+ #define BOSS_SAPPHIRON_H_
+ 
++#include <algorithm>
+ #include "Player.h"
+ #include "ScriptMgr.h"
+ #include "ScriptedCreature.h"
+@@ -302,28 +303,11 @@ public:
+                         }
+ 
+                         std::vector<Unit*> targets;
+-                        auto i = me->GetThreatMgr().GetThreatList().begin();
+-                        for (; i != me->GetThreatMgr().GetThreatList().end(); ++i)
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
+                         {
+-                            if ((*i)->getTarget()->IsPlayer())
+-                            {
+-                                bool inList = false;
+-                                if (!blockList.empty())
+-                                {
+-                                    for (GuidList::const_iterator itr = blockList.begin(); itr != blockList.end(); ++itr)
+-                                    {
+-                                        if ((*i)->getTarget()->GetGUID() == *itr)
+-                                        {
+-                                            inList = true;
+-                                            break;
+-                                        }
+-                                    }
+-                                }
+-                                if (!inList)
+-                                {
+-                                    targets.push_back((*i)->getTarget());
+-                                }
+-                            }
++                            Unit* target = ref->GetVictim();
++                            if (!ref->IsOffline() && target->IsPlayer() && std::find(blockList.begin(), blockList.end(), target->GetGUID()) == blockList.end())
++                                targets.push_back(target);
+                         }
+ 
+                         if (!targets.empty() && iceboltCount)
+diff --git a/src/naxx40Scripts/boss_sapphiron_40.h b/src/naxx40Scripts/boss_sapphiron_40.h
+index 164b987..822d633 100644
+--- a/src/naxx40Scripts/boss_sapphiron_40.h
++++ b/src/naxx40Scripts/boss_sapphiron_40.h
+@@ -1,6 +1,7 @@
+ #ifndef BOSS_SAPPHIRON_40_H_
+ #define BOSS_SAPPHIRON_40_H_
+ 
++#include <algorithm>
+ #include "Player.h"
+ #include "ScriptMgr.h"
+ #include "ScriptedCreature.h"
+@@ -205,28 +206,11 @@ public:
+                         }
+ 
+                         std::vector<Unit*> targets;
+-                        auto i = me->GetThreatMgr().GetThreatList().begin();
+-                        for (; i != me->GetThreatMgr().GetThreatList().end(); ++i)
++                        for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
+                         {
+-                            if ((*i)->getTarget()->IsPlayer())
+-                            {
+-                                bool inList = false;
+-                                if (!blockList.empty())
+-                                {
+-                                    for (GuidList::const_iterator itr = blockList.begin(); itr != blockList.end(); ++itr)
+-                                    {
+-                                        if ((*i)->getTarget()->GetGUID() == *itr)
+-                                        {
+-                                            inList = true;
+-                                            break;
+-                                        }
+-                                    }
+-                                }
+-                                if (!inList)
+-                                {
+-                                    targets.push_back((*i)->getTarget());
+-                                }
+-                            }
++                            Unit* target = ref->GetVictim();
++                            if (!ref->IsOffline() && target->IsPlayer() && std::find(blockList.begin(), blockList.end(), target->GetGUID()) == blockList.end())
++                                targets.push_back(target);
+                         }
+ 
+                         if (!targets.empty() && iceboltCount)
+diff --git a/src/naxx40Scripts/custom_spells_40.cpp b/src/naxx40Scripts/custom_spells_40.cpp
+index 0bd5e38..a10c98b 100644
+--- a/src/naxx40Scripts/custom_spells_40.cpp
++++ b/src/naxx40Scripts/custom_spells_40.cpp
+@@ -46,6 +46,9 @@ class spell_anub_locust_swarm_aura_40 : public AuraScript
+ 
+ // 28865 - Consumption
+ // add Naxx10HC damage
++// The core binds a different implementation to the same DB script name.
++namespace
++{
+ class spell_gen_consumption : public SpellScript
+ {
+     PrepareSpellScript(spell_gen_consumption);
+@@ -88,6 +91,7 @@ class spell_gen_consumption : public SpellScript
+         OnEffectLaunchTarget += SpellEffectFn(spell_gen_consumption::CalculateDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+     }
+ };
++} // namespace
+ 
+ // 28241 - Poison Cloud
+ // poison damage by Poison Cloud ~3k to ~1k
+diff --git a/src/naxx40Scripts/instance_naxxramas.cpp b/src/naxx40Scripts/instance_naxxramas.cpp
+index 2a87815..0a25461 100644
+--- a/src/naxx40Scripts/instance_naxxramas.cpp
++++ b/src/naxx40Scripts/instance_naxxramas.cpp
+@@ -28,6 +28,40 @@
+ #include "Map.h"
+ #include "WorldSession.h"
+ 
++BossBoundaryData const boundaries =
++{
++    /* Arachnid Quarter */
++    { BOSS_ANUB,      new CircleBoundary(Position(3273.376709f, -3475.876709f), Position(3195.668213f, -3475.930176f)) },
++    { BOSS_FAERLINA,  new RectangleBoundary(3315.0f, 3402.0f, -3727.0f, -3590.0f) },
++    { BOSS_FAERLINA,  new CircleBoundary(Position(3372.68f, -3648.2f), Position(3316.0f, -3704.26f)) },
++    { BOSS_MAEXXNA,   new CircleBoundary(Position(3502.2587f, -3892.1697f), Position(3418.7422f, -3840.271f)) },
++
++    /* Plague Quarter */
++    { BOSS_NOTH,      new RectangleBoundary(2618.0f, 2754.0f, -3557.43f, -3450.0f) },
++    { BOSS_HEIGAN,    new CircleBoundary(Position(2772.57f, -3685.28f), 56.0f) },
++    { BOSS_HEIGAN,    new RectangleBoundary(2723.0f, 2826.0f, -3736.0f, -3641.0f) },
++    { BOSS_LOATHEB,   new CircleBoundary(Position(2909.0f, -3997.41f), 57.0f) },
++
++    /* Military Quarter */
++    { BOSS_RAZUVIOUS, new ZRangeBoundary(260.0f, 287.0f) }, // will not chase onto the upper floor
++    { BOSS_GOTHIK,    new RectangleBoundary(2627.0f, 2764.0f, -3440.0f, -3275.0f) },
++    { BOSS_HORSEMAN,  new ParallelogramBoundary(Position(2646.0f, -2959.0f), Position(2529.0f, -3075.0f), Position(2506.0f, -2854.0f)) },
++
++    /* Construct Quarter */
++    { BOSS_PATCHWERK, new CircleBoundary(Position(3204.0f, -3241.4f), 240.0f) },
++    { BOSS_PATCHWERK, new CircleBoundary(Position(3130.8576f, -3210.36f), Position(3085.37f, -3219.85f), true) }, // entrance slime circle blocker
++    { BOSS_GROBBULUS, new CircleBoundary(Position(3204.0f, -3241.4f), 240.0f) },
++    { BOSS_GROBBULUS, new RectangleBoundary(3295.0f, 3340.0f, -3254.2f, -3230.18f, true) }, // entrance door blocker
++    { BOSS_GLUTH,     new CircleBoundary(Position(3293.0f, -3142.0f), 80.0) },
++    { BOSS_GLUTH,     new ParallelogramBoundary(Position(3401.0f, -3149.0f), Position(3261.0f, -3028.0f), Position(3320.0f, -3267.0f)) },
++    { BOSS_GLUTH,     new ZRangeBoundary(285.0f, 310.0f) },
++    { BOSS_THADDIUS,  new ParallelogramBoundary(Position(3478.3f, -3070.0f), Position(3370.0f, -2961.5f), Position(3580.0f, -2961.5f)) },
++
++    /* Frostwyrm Lair */
++    { BOSS_SAPPHIRON, new CircleBoundary(Position(3517.627f, -5255.5f), 110.0) },
++    { BOSS_KELTHUZAD, new CircleBoundary(Position(3716.0f, -5107.0f), 85.0) }
++};
++
+ struct LivingPoisonData
+ {
+     Position Start {};
+@@ -113,6 +147,7 @@ static ObjectData const creatureData[]
+     { NPC_THADDIUS,        DATA_THADDIUS_BOSS        },
+     { NPC_RAZUVIOUS,       DATA_RAZUVIOUS_BOSS       },
+     { NPC_GOTHIK,          DATA_GOTHIK_BOSS          },
++    { NPC_HEIGAN,          DATA_HEIGAN_BOSS          },
+     { NPC_BARON_RIVENDARE, DATA_BARON_RIVENDARE_BOSS },
+     { NPC_SIR_ZELIEK,      DATA_SIR_ZELIEK_BOSS      },
+     { NPC_LADY_BLAUMEUX,   DATA_LADY_BLAUMEUX_BOSS   },
+@@ -173,6 +208,8 @@ public:
+         // NX40 specific data
+         if (instance->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
+             LoadObjectData(creatureDataNX40, gameObjectData);
++        else
++            LoadBossBoundaries(boundaries);
+ 
+         // GameObjects
+         for (auto& i : _heiganEruption)
+@@ -436,20 +473,49 @@ public:
+             case ACHIEV_CRITERIA_THE_HUNDRED_CLUB_25_PLAYER:
+                 return _sapphironAchievement;
+             case ACHIEV_CRITERIA_THE_UNDYING_KELTHUZAD:
+-            case ACHIEV_CRITERIA_THE_UNDYING_THE_FOUR_HORSEMEN:
+-            case ACHIEV_CRITERIA_THE_UNDYING_MAEXXNA:
+-            case ACHIEV_CRITERIA_THE_UNDYING_LOATHEB:
+-            case ACHIEV_CRITERIA_THE_UNDYING_THADDIUS:
+             case ACHIEV_CRITERIA_THE_IMMORTAL_KELTHUZAD:
++            case ACHIEV_CRITERIA_THE_UNDYING_THE_FOUR_HORSEMEN:
+             case ACHIEV_CRITERIA_THE_IMMORTAL_THE_FOUR_HORSEMEN:
++            case ACHIEV_CRITERIA_THE_UNDYING_MAEXXNA:
+             case ACHIEV_CRITERIA_THE_IMMORTAL_MAEXXNA:
++            case ACHIEV_CRITERIA_THE_UNDYING_LOATHEB:
+             case ACHIEV_CRITERIA_THE_IMMORTAL_LOATHEB:
++            case ACHIEV_CRITERIA_THE_UNDYING_THADDIUS:
+             case ACHIEV_CRITERIA_THE_IMMORTAL_THADDIUS:
+-                for (int i = 0; i < MAX_ENCOUNTERS; ++i)
+-                    if (GetBossState(i) != DONE)
++            {
++                uint32 currentBoss;
++                switch (criteria_id)
++                {
++                    case ACHIEV_CRITERIA_THE_UNDYING_KELTHUZAD:
++                    case ACHIEV_CRITERIA_THE_IMMORTAL_KELTHUZAD:
++                        currentBoss = BOSS_KELTHUZAD;
++                        break;
++                    case ACHIEV_CRITERIA_THE_UNDYING_THE_FOUR_HORSEMEN:
++                    case ACHIEV_CRITERIA_THE_IMMORTAL_THE_FOUR_HORSEMEN:
++                        currentBoss = BOSS_HORSEMAN;
++                        break;
++                    case ACHIEV_CRITERIA_THE_UNDYING_MAEXXNA:
++                    case ACHIEV_CRITERIA_THE_IMMORTAL_MAEXXNA:
++                        currentBoss = BOSS_MAEXXNA;
++                        break;
++                    case ACHIEV_CRITERIA_THE_UNDYING_LOATHEB:
++                    case ACHIEV_CRITERIA_THE_IMMORTAL_LOATHEB:
++                        currentBoss = BOSS_LOATHEB;
++                        break;
++                    case ACHIEV_CRITERIA_THE_UNDYING_THADDIUS:
++                    case ACHIEV_CRITERIA_THE_IMMORTAL_THADDIUS:
++                        currentBoss = BOSS_THADDIUS;
++                        break;
++                    default:
++                        return false;
++                }
++
++                for (uint32 i = 0; i < MAX_ENCOUNTERS; ++i)
++                    if (i != currentBoss && GetBossState(i) != DONE)
+                         return false;
+ 
+                 return !GetPersistentData(PERSISTENT_DATA_IMMORTAL_FAIL);
++            }
+             default:
+                 return false;
+         }
+@@ -500,11 +566,14 @@ public:
+                 // pull all the trash if not killed
+                 if (Creature* patchwerk = GetCreature(DATA_PATCHWERK_BOSS))
+                 {
+-                    for (auto& itr : _patchwerkRoomTrash)
++                    if (Unit* target = patchwerk->GetThreatMgr().GetCurrentVictim())
+                     {
+-                        Creature* trash = ObjectAccessor::GetCreature(*patchwerk, itr);
+-                        if (trash && trash->IsAlive() && !trash->IsInCombat())
+-                            trash->AI()->AttackStart(patchwerk->GetVictim());
++                        for (auto& itr : _patchwerkRoomTrash)
++                        {
++                            Creature* trash = ObjectAccessor::GetCreature(*patchwerk, itr);
++                            if (trash && trash->IsAlive() && !trash->IsInCombat())
++                                trash->AI()->AttackStart(target);
++                        }
+                     }
+                 }
+ 
+diff --git a/src/naxx40Scripts/naxxramas.h b/src/naxx40Scripts/naxxramas.h
+index c9b76cd..310bac2 100644
+--- a/src/naxx40Scripts/naxxramas.h
++++ b/src/naxx40Scripts/naxxramas.h
+@@ -52,13 +52,14 @@ enum NaxxramasData
+     DATA_THADDIUS_BOSS              = 103,
+     DATA_RAZUVIOUS_BOSS             = 104,
+     DATA_GOTHIK_BOSS                = 105,
+-    DATA_BARON_RIVENDARE_BOSS       = 106,
+-    DATA_SIR_ZELIEK_BOSS            = 107,
+-    DATA_LADY_BLAUMEUX_BOSS         = 108,
+-    DATA_THANE_KORTHAZZ_BOSS        = 109,
+-    DATA_SAPPHIRON_BOSS             = 110,
+-    DATA_KELTHUZAD_BOSS             = 111,
+-    DATA_LICH_KING_BOSS             = 112,
++    DATA_HEIGAN_BOSS                = 106,
++    DATA_BARON_RIVENDARE_BOSS       = 107,
++    DATA_SIR_ZELIEK_BOSS            = 108,
++    DATA_LADY_BLAUMEUX_BOSS         = 109,
++    DATA_THANE_KORTHAZZ_BOSS        = 110,
++    DATA_SAPPHIRON_BOSS             = 111,
++    DATA_KELTHUZAD_BOSS             = 112,
++    DATA_LICH_KING_BOSS             = 113,
+ 
+     DATA_LOATHEB_PORTAL             = 200,
+     DATA_MAEXXNA_PORTAL             = 201,
+@@ -77,17 +78,19 @@ enum NaxxramasData
+     DATA_DANCE_FAIL                 = 301,
+     DATA_SPORE_KILLED               = 302,
+     DATA_FRENZY_REMOVED             = 303,
+-    DATA_THADDIUS_INTRO             = 304,
+-    DATA_CHARGES_CROSSED            = 305,
+-    DATA_HUNDRED_CLUB               = 306,
+-    DATA_ABOMINATION_KILLED         = 307,
++    DATA_CHARGES_CROSSED            = 304,
++    DATA_HUNDRED_CLUB               = 305,
++    DATA_ABOMINATION_KILLED         = 306,
++
++    // IPP-only keys follow the shared keys used by the core's WotLK bosses.
++    DATA_THADDIUS_INTRO             = 307,
+     DATA_THADDIUS_SCREAMS           = 308
+ };
+ 
+ enum NaxxramasPersistentData
+ {
+-    PERSISTENT_DATA_KELTHUZAD_DIALOG = 1,
+-    PERSISTENT_DATA_IMMORTAL_FAIL    = 2,
++    PERSISTENT_DATA_KELTHUZAD_DIALOG = 0,
++    PERSISTENT_DATA_IMMORTAL_FAIL    = 1,
+     PERSISTENT_DATA_COUNT
+ };
+ 
+@@ -149,6 +152,9 @@ enum NaxxramasGameObjectsDisplayId
+ 
+ enum NaxxramasCreatureId
+ {
++    // Anub'Rekhan
++    NPC_CRYPT_GUARD                 = 16573,
++
+     // Patchwerk
+     NPC_PATCHWERK                   = 16028,
+     NPC_PATCHWORK_GOLEM             = 16017,
+@@ -171,6 +177,9 @@ enum NaxxramasCreatureId
+     // Gothik
+     NPC_GOTHIK                      = 16060,
+ 
++    // Heigan the Unclean
++    NPC_HEIGAN                      = 15936,
++
+     // Four horseman
+     NPC_BARON_RIVENDARE             = 30549,
+     NPC_SIR_ZELIEK                  = 16063,
+diff --git a/src/vanillaScripts/aq_scripts.cpp b/src/vanillaScripts/aq_scripts.cpp
+index 4261ede..ad25c21 100644
+--- a/src/vanillaScripts/aq_scripts.cpp
++++ b/src/vanillaScripts/aq_scripts.cpp
+@@ -8,6 +8,9 @@
+ 
+ #define EVENT_AREA_RADIUS 65
+ 
++// Keep the event AI distinct from zone_silithus while retaining its DB script names.
++namespace
++{
+ enum
+ {
+     QUEST_BANG_A_GONG = 8743,
+@@ -1039,6 +1042,18 @@ public:
+     };
+ };
+ 
++void npc_qiraj_war_spawn::npc_qiraj_war_spawnAI::JustDied(Unit* /*slayer*/)
++{
++    me->RemoveCorpse();
++
++    if (!MobGUID)
++        return;
++
++    if (Creature* trigger = ObjectAccessor::GetCreature(*me, MobGUID))
++        if (auto* triggerAI = CAST_AI(npc_anachronos_quest_trigger::npc_anachronos_quest_triggerAI, trigger->AI()))
++            triggerAI->LiveCounter();
++}
++
+ class gobject_crystalline_tear : public GameObjectScript
+ {
+ public:
+@@ -1099,6 +1114,8 @@ public:
+     }
+ };
+ 
++} // namespace
++
+ void AddSC_aq_scripts()
+ {
+     new aq_gate();
