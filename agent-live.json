@@ -1,20 +1,20 @@
 {
   "module": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
-  "workflow": "c27135d906ea13fd1ba74b97d3de214538caaed7",
+  "workflow": "82049284766681723bc703ad4af9cbfb5c6de081",
   "installed": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
   "agents": [
     {
       "name": "Основной реалм",
-      "task": "AzerothQuest RU",
-      "event": "Готово на ASUS. Добавлены 110 заданий на русском в 20 локациях и 34 квестовых предмета. Опыт ×2, золото ×4 до 60-го уровня. Проверены вход, игровой мир и 100 ботов.",
+      "task": "Индивидуальная прогрессия",
+      "event": "Готово на ASUS. Восстановлены 19 этапов, видимость вторжения Плети и сбора ресурсов Ан’Киража. Два запуска на копии прошли успешно. Сохранены рейдовые тактики, опыт ×2, рыбалка +10 и AzerothQuest RU.",
       "active": false,
-      "time": "2026-12-20T00:36:17+05:00"
+      "time": "2026-12-20T02:11:14+05:00"
     }
   ],
   "target": "main",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "core": "e7e2e288e7d9ec30e2dfe6f417178a95986fcbb2",
-  "verified_at": "2026-12-20T00:36:17+05:00",
+  "verified_at": "2026-12-20T02:11:14+05:00",
   "services": {
     "mod-npc-buffer": "532a6ba80c31b673338fcdb747cb2226bec4887e",
     "mod-reagent-bank": "62c265338ceba10fb754394413e6c4c61cedf9de",
@@ -36,7 +36,8 @@
     "mod-better-item-reloading": "24617d0f94d0bc6d24993e4581661af5c7629b5e",
     "mod-ah-bot-plus": "5561885b8b44456a09c7536b2725ea3416da790c",
     "mod-ale": "84b85cc55980dbf67d596f3d5cb34ded10c59102",
-    "mod-azerothquest-pack": "bf5a0728034bea0b43a7b69a66917eb9a79d1f88"
+    "mod-azerothquest-pack": "bf5a0728034bea0b43a7b69a66917eb9a79d1f88",
+    "mod-individual-progression": "adc045b00a8a13869c7c0102e207a9e62eacba89"
   },
   "quest_pack": {
     "language": "ruRU",
@@ -44,5 +45,6 @@
     "quests": 110,
     "items": 34,
     "zones": 20
-  }
+  },
+  "ipp_patch_sha256": "c5e3ab2b2d6324220c5c7de40511e49c16e9231b099ed647f3e6d2c25d50ab95"
 }
