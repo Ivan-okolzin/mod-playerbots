@@ -1,5 +1,5 @@
 diff --git a/src/IndividualProgression.cpp b/src/IndividualProgression.cpp
-index e60adda..1c9e844 100644
+index e60adda..c316823 100644
 --- a/src/IndividualProgression.cpp
 +++ b/src/IndividualProgression.cpp
 @@ -146,7 +146,7 @@ uint8 IndividualProgression::GetAccountProgression(uint32 accountId)
@@ -29,7 +29,18 @@ index e60adda..1c9e844 100644
          return;
  
      ObjectGuid leaderGuid = group->GetLeaderGUID();
-@@ -966,16 +966,18 @@ void IndividualProgression::checkKillProgression(Player* killer, Creature* kille
+@@ -235,7 +235,9 @@ void IndividualProgression::SyncBotsProgressionToLeader(Group* group)
+         if (!member || !isExcludedFromProgression(member))
+             continue;
+ 
+-        ForceUpdateProgressionState(member, static_cast<ProgressionState>(refProgress));
++        // Inviting another member must not roll back a veteran bot's saved tier.
++        // The explicit .ip setbot command remains available for a forced sync.
++        UpdateProgressionState(member, static_cast<ProgressionState>(refProgress));
+         CheckAdjustments(member);
+     }
+ }
+@@ -966,16 +968,18 @@ void IndividualProgression::checkKillProgression(Player* killer, Creature* kille
  
  void IndividualProgression::UpdateProgressionQuests(Player* player)
  {
@@ -51,7 +62,7 @@ index e60adda..1c9e844 100644
              player->RemoveRewardedQuest(PROGRESSION_QUEST);
      }
  
-@@ -989,6 +991,8 @@ void IndividualProgression::UpdateProgressionQuests(Player* player)
+@@ -989,6 +993,8 @@ void IndividualProgression::UpdateProgressionQuests(Player* player)
          if ((sIndividualProgression->hasPassedProgression(player, PROGRESSION_STATE)) && (player->GetQuestStatus(PROGRESSION_QUEST) != QUEST_STATUS_REWARDED))
          {
              Quest const* quest = sObjectMgr->GetQuestTemplate(PROGRESSION_QUEST);
@@ -60,7 +71,7 @@ index e60adda..1c9e844 100644
  
              player->AddQuest(quest, nullptr);
              player->CompleteQuest(PROGRESSION_QUEST);
-@@ -1017,7 +1021,7 @@ void IndividualProgression::CleanUpVanillaPvpTitles(Player* player)
+@@ -1017,7 +1023,7 @@ void IndividualProgression::CleanUpVanillaPvpTitles(Player* player)
  
      TeamId teamId = player->GetTeamId(true);
      uint32 kills = player->GetUInt32Value(PLAYER_FIELD_LIFETIME_HONORABLE_KILLS);
@@ -69,6 +80,25 @@ index e60adda..1c9e844 100644
      const uint32 PVP_QUEST = 66100;
  
      IppPvPTitles const pvpTitlesList[14] =
+@@ -1237,11 +1243,17 @@ private:
+ 
+     static void LoadXpValues()
+     {
++        sIndividualProgression->questXpMap.clear();
+         if (sIndividualProgression->enabled && sIndividualProgression->questXpFix)
+         {
+             LOG_INFO("module", "Loading Quest XP cache....");
+             uint32 questXpAmount = 0;
+-            QueryResult result = WorldDatabase.Query("SELECT entry, xpValue FROM custom_quest_xp");
++            // Realm questxp_dbc overrides apply before this hook. The legacy
++            // ratio would cancel the realm's bonus for the same quest level.
++            QueryResult result = WorldDatabase.Query(
++                "SELECT c.entry, c.xpValue FROM custom_quest_xp c "
++                "LEFT JOIN quest_template q ON q.ID = c.entry "
++                "LEFT JOIN questxp_dbc d ON d.ID = q.QuestLevel WHERE d.ID IS NULL");
+             if (result)
+             {
+                 do
 diff --git a/src/IndividualProgression.h b/src/IndividualProgression.h
 index 7cd605d..6b8067c 100644
 --- a/src/IndividualProgression.h
@@ -239,6 +269,28 @@ index 3fa0374..369f622 100644
          {
              return;
          }
+diff --git a/src/IndividualProgressionPvP.cpp b/src/IndividualProgressionPvP.cpp
+index 4def0c3..491db4e 100644
+--- a/src/IndividualProgressionPvP.cpp
++++ b/src/IndividualProgressionPvP.cpp
+@@ -20,7 +20,7 @@ public:
+                 return false;
+             }
+ 			
+-            if (target->GetQuestStatus(PVP_RANK6_QUEST) == QUEST_STATUS_REWARDED)
++            if (!target || target->GetQuestStatus(PVP_RANK6_QUEST) == QUEST_STATUS_REWARDED)
+             {
+                 return false;
+             }
+@@ -56,7 +56,7 @@ public:
+                 return true;
+             }
+ 			
+-            if (target->GetQuestStatus(PVP_RANK6_QUEST) == QUEST_STATUS_REWARDED)
++            if (target && target->GetQuestStatus(PVP_RANK6_QUEST) == QUEST_STATUS_REWARDED)
+             {
+                 return true;
+             }
 diff --git a/src/cs_individualProgression.cpp b/src/cs_individualProgression.cpp
 index 57b2773..4bd8859 100644
 --- a/src/cs_individualProgression.cpp
