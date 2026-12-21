@@ -1,14 +1,14 @@
 {
   "module": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
-  "workflow": "82049284766681723bc703ad4af9cbfb5c6de081",
+  "workflow": "bac82bbe900e70a30ee65701b23f31b7b1e30bd2",
   "installed": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
   "agents": [
     {
       "name": "Основной реалм",
       "task": "Автопродажа серых предметов при подборе",
-      "event": "Ожидаю выхода игрока. Идёт подготовка модуля Junk to Gold. Реалм работает.",
-      "active": true,
-      "time": "2026-12-21T16:50:15+05:00"
+      "event": "Идёт сборка Junk to Gold. Реалм работает на версии 1.0.6.",
+      "active": false,
+      "time": "2026-12-21T16:54:46+05:00"
     }
   ],
   "target": "main",
@@ -54,5 +54,5 @@
     "zones": 20
   },
   "ipp_patch_sha256": "c5e3ab2b2d6324220c5c7de40511e49c16e9231b099ed647f3e6d2c25d50ab95",
-  "status": "Ожидаю выхода игрока"
+  "status": "Сборка Windows"
 }
