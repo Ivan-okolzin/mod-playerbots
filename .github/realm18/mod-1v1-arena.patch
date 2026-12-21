@@ -1,0 +1,181 @@
+diff --git a/src/cs_1v1arena.cpp b/src/cs_1v1arena.cpp
+index e2f49d9..99a5b5d 100644
+--- a/src/cs_1v1arena.cpp
++++ b/src/cs_1v1arena.cpp
+@@ -65,8 +65,6 @@ public:
+             return false;
+         }
+ 
+-        npc_1v1arena Command1v1;
+-
+         uint32 minLevel = sConfigMgr->GetOption<uint32>("Arena1v1.MinLevel", 80);
+         if (player->GetLevel() < minLevel)
+         {
+@@ -77,14 +75,14 @@ public:
+         if (!player->GetArenaTeamId(sConfigMgr->GetOption<uint32>("Arena1v1.ArenaSlotID", 3)) && isRated)
+         {
+             // create 1v1 team if player doesn't have it
+-            if (!Command1v1.CreateArenateam(player, nullptr))
++            if (!npc_1v1arena::CreateArenateam(player, nullptr))
+                 return false;
+ 
+             handler->PSendSysMessage("Join again arena 1v1 rated!");
+         }
+         else
+         {
+-            if (Command1v1.JoinQueueArena(player, nullptr, isRated))
++            if (npc_1v1arena::JoinQueueArena(player, nullptr, isRated))
+                 handler->PSendSysMessage("You have joined the solo 1v1 arena queue {}.", isRated ? "Rated" : "UnRated");
+         }
+ 
+diff --git a/src/npc_1v1arena.h b/src/npc_1v1arena.h
+index 7674e63..2587bef 100644
+--- a/src/npc_1v1arena.h
++++ b/src/npc_1v1arena.h
+@@ -8,8 +8,8 @@ public:
+ 
+     bool OnGossipHello(Player* player, Creature* creature) override;
+     bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override;
+-    bool JoinQueueArena(Player* player, Creature* /* me */, bool isRated);
+-    bool CreateArenateam(Player* player, Creature* /* me */);
++    static bool JoinQueueArena(Player* player, Creature* /* me */, bool isRated);
++    static bool CreateArenateam(Player* player, Creature* /* me */);
+ private:
+     bool Arena1v1CheckTalents(Player* player);
+ };
+diff --git a/src/npc_arena1v1.cpp b/src/npc_arena1v1.cpp
+index a633ddd..a506509 100644
+--- a/src/npc_arena1v1.cpp
++++ b/src/npc_arena1v1.cpp
+@@ -46,26 +46,6 @@ enum npcActions {
+     NPC_ARENA_1V1_ACTION_HELP = 22,
+ };
+ 
+-
+-bool teamExistForPlayerGuid(Player* player)
+-{
+-    QueryResult queryPlayerTeam = CharacterDatabase.Query("SELECT * FROM `arena_team` WHERE `captainGuid`={} AND `type`=1", player->GetGUID().GetCounter());
+-    if (queryPlayerTeam)
+-        return true;
+-
+-    return false;
+-}
+-
+-void deleteTeamArenaForPlayer(Player* player)
+-{
+-    QueryResult queryPlayerTeam = CharacterDatabase.Query("SELECT `arenaTeamId` FROM `arena_team` WHERE `captainGuid`={} AND `type`=1", player->GetGUID().GetCounter());
+-    if (queryPlayerTeam)
+-    {
+-        CharacterDatabase.Execute("DELETE FROM `arena_team` WHERE `captainGuid`={} AND `type`=1", player->GetGUID().GetCounter());
+-        CharacterDatabase.Execute("DELETE FROM `arena_team_member` WHERE `guid`={} AND `type`=1", player->GetGUID().GetCounter());
+-    }
+-}
+-
+ class configloader_1v1arena : public WorldScript
+ {
+ public:
+@@ -99,6 +79,7 @@ public:
+         PLAYERHOOK_ON_LOGIN,
+         PLAYERHOOK_ON_GET_MAX_PERSONAL_ARENA_RATING_REQUIREMENT,
+         PLAYERHOOK_ON_GET_ARENA_TEAM_ID,
++        PLAYERHOOK_ON_GET_ARENA_PERSONAL_RATING,
+         PLAYERHOOK_NOT_SET_ARENA_TEAM_INFO_FIELD
+     }) { }
+ 
+@@ -120,8 +101,15 @@ public:
+         if (!player)
+             return;
+ 
++        if (slot == ARENA_SLOT_1V1 && slot < MAX_ARENA_SLOT)
++            result = sCharacterCache->GetCharacterArenaTeamIdByGuid(player->GetGUID(), slot);
++    }
++
++    void OnPlayerGetArenaPersonalRating(Player* /*player*/, uint8 slot, uint32& result) override
++    {
++        // Slot 3 overlaps daily quest fields. VendorRating is handled separately above.
+         if (slot == ARENA_SLOT_1V1)
+-            result = player->GetArenaTeamIdFromDB(player->GetGUID(), ARENA_TYPE_1V1);
++            result = 0;
+     }
+ 
+     bool OnPlayerNotSetArenaTeamInfoField(Player* /*player*/, uint8 slot, ArenaTeamInfoType /*type*/, uint32 /*value*/) override
+@@ -150,7 +138,7 @@ bool npc_1v1arena::OnGossipHello(Player* player, Creature* creature)
+     else
+         AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "|TInterface\\icons\\Achievement_Arena_2v2_4:30:30:-20:0|t Queue enter 1v1 Arena (UnRated)", GOSSIP_SENDER_MAIN, NPC_ARENA_1V1_ACTION_JOIN_QUEUE_ARENA_UNRATED);
+ 
+-    if (!teamExistForPlayerGuid(player))
++    if (!player->GetArenaTeamId(ARENA_SLOT_1V1))
+     {
+         AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "|TInterface/ICONS/Achievement_Arena_2v2_7:30:30:-20:0|t Create new 1v1 Arena Team", GOSSIP_SENDER_MAIN, NPC_ARENA_1V1_ACTION_CREATE_ARENA_TEAM, "Are you sure?", sConfigMgr->GetOption<uint32>("Arena1v1.Costs", 400000), false);
+     }
+@@ -349,7 +337,6 @@ bool npc_1v1arena::JoinQueueArena(Player* player, Creature* /* me */, bool isRat
+     BattlegroundTypeId bgTypeId = BATTLEGROUND_AA;
+ 
+     bg->SetRated(isRated);
+-    bg->SetMaxPlayersPerTeam(1);
+ 
+     GroupQueueInfo* ginfo = bgQueue.AddGroup(player, nullptr, bgTypeId, bracketEntry, arenatype, isRated != 0, false, arenaRating, matchmakerRating, ateamId, 0);
+     uint32 avgTime = bgQueue.GetAverageQueueWaitTime(ginfo);
+@@ -371,8 +358,8 @@ bool npc_1v1arena::CreateArenateam(Player* player, Creature* /* me */)
+         return false;
+ 
+     uint8 slot = ArenaTeam::GetSlotByType(ARENA_TEAM_1V1);
+-    //Just to make sure as some other module might edit this value
+-    if (slot == 0)
++    // The WotLK client reserves the first three slots for normal arena teams.
++    if (slot != 3 || slot >= MAX_ARENA_SLOT)
+         return false;
+ 
+     // Check if player is already in an arena team
+@@ -382,15 +369,8 @@ bool npc_1v1arena::CreateArenateam(Player* player, Creature* /* me */)
+         return false;
+     }
+ 
+-    // This disaster is the result of changing the MAX_ARENA_SLOT from 3 to 4.
+-    uint32 playerHonorPoints = player->GetHonorPoints();
+-    uint32 playerArenaPoints = player->GetArenaPoints();
+-    player->SetHonorPoints(0);
+-    player->SetArenaPoints(0);
+-
+-    // This disaster is the result of changing the MAX_ARENA_SLOT from 3 to 4.
+-    sArenaTeamMgr->RemoveArenaTeam(player->GetArenaTeamId(ARENA_SLOT_1V1));
+-    deleteTeamArenaForPlayer(player);
++    if (sArenaTeamMgr->GetArenaTeamByCaptain(player->GetGUID(), ARENA_TEAM_1V1))
++        return false;
+ 
+     // Create arena team
+     ArenaTeam* arenaTeam = new ArenaTeam();
+@@ -398,10 +378,6 @@ bool npc_1v1arena::CreateArenateam(Player* player, Creature* /* me */)
+     {
+         delete arenaTeam;
+ 
+-        // hackfix: restore points
+-        player->SetHonorPoints(playerHonorPoints);
+-        player->SetArenaPoints(playerArenaPoints);
+-
+         return false;
+     }
+ 
+@@ -410,11 +386,6 @@ bool npc_1v1arena::CreateArenateam(Player* player, Creature* /* me */)
+ 
+     ChatHandler(player->GetSession()).SendSysMessage("1v1 Arenateam successfully created!");
+ 
+-    // This disaster is the result of changing the MAX_ARENA_SLOT from 3 to 4.
+-    // hackfix: restore points
+-    player->SetHonorPoints(playerHonorPoints);
+-    player->SetArenaPoints(playerArenaPoints);
+-
+     return true;
+ }
+ 
+@@ -461,7 +432,9 @@ public:
+     {
+         if (at->GetType() == ARENA_TEAM_1V1)
+         {
+-            const auto Members = at->GetMembers();
++            auto const& Members = at->GetMembers();
++            if (Members.empty())
++                return;
+             uint8 playerLevel = sCharacterCache->GetCharacterLevelByGuid(Members.front().Guid);
+ 
+             if (playerLevel >= sConfigMgr->GetOption<uint32>("Arena1v1.ArenaPointsMinLevel", 70))

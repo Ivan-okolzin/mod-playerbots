@@ -1,0 +1,60 @@
+diff --git a/src/DeadMeansDead.cpp b/src/DeadMeansDead.cpp
+index 899070b..9c40e9d 100644
+--- a/src/DeadMeansDead.cpp
++++ b/src/DeadMeansDead.cpp
+@@ -82,7 +82,7 @@ private:
+         return list;
+     }
+ };
+-DeadMeansDead_Options options;
++static DeadMeansDead_Options options;
+ 
+ class DeadMeansDead_CreatureData : public DataMap::Base
+ {
+@@ -127,7 +127,7 @@ bool is_uint32_in_list(uint32 value, std::vector<uint32> list)
+ class DeadMeansDead_WorldScript : public WorldScript
+ {
+ public:
+-    DeadMeansDead_WorldScript() : WorldScript("DeadMeansDead_WorldScript") { }
++    DeadMeansDead_WorldScript() : WorldScript("DeadMeansDead_WorldScript", { WORLDHOOK_ON_BEFORE_CONFIG_LOAD }) { }
+ 
+     void OnBeforeConfigLoad(bool reload) override
+     {
+@@ -144,7 +144,7 @@ public:
+ class DeadMeansDead_PlayerScript : public PlayerScript
+ {
+ public:
+-    DeadMeansDead_PlayerScript() : PlayerScript("DeadMeansDead_PlayerScript") { }
++    DeadMeansDead_PlayerScript() : PlayerScript("DeadMeansDead_PlayerScript", { PLAYERHOOK_ON_LOGIN }) { }
+ 
+     void OnPlayerLogin(Player* player) override
+     {
+@@ -158,7 +158,7 @@ public:
+ class DeadMeansDead_UnitScript : public UnitScript
+ {
+ public:
+-    DeadMeansDead_UnitScript() : UnitScript("DeadMeansDead_UnitScript") { }
++    DeadMeansDead_UnitScript() : UnitScript("DeadMeansDead_UnitScript", true, { UNITHOOK_ON_UNIT_DEATH }) { }
+ 
+     void OnUnitDeath(Unit* unit, Unit* killer) override
+     {
+@@ -219,7 +219,7 @@ private:
+         Creature* creature = unit->ToCreature();
+         
+         // check to be sure the creature is in a map
+-        if (!creature->GetMap())
++        if (!creature->FindMap())
+         {
+             return false;
+         }
+@@ -478,8 +478,8 @@ private:
+ 
+     std::string _getKillerId(Unit* killer)
+     {
+-        // Construct the killer's ID
+-        std::string killerIdStr;
++        if (!killer)
++            return "Unknown ID";
+         if (killer->IsPlayer())
+         {
+             return killer->ToPlayer()->GetName() +  " (Player)";

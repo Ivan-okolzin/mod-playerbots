@@ -1,0 +1,112 @@
+diff --git a/src/mod-player-bot-guildhouse.cpp b/src/mod-player-bot-guildhouse.cpp
+index 0fe2f82..818fb8f 100644
+--- a/src/mod-player-bot-guildhouse.cpp
++++ b/src/mod-player-bot-guildhouse.cpp
+@@ -60,26 +60,20 @@ static bool IsPlayerBot(Player* player)
+     return ai && ai->IsBotAI();
+ }
+ 
+-static bool IsBotSafeForGuildHouse(Player* bot)
++static bool IsBotSafeForGuildHouse(Player* bot, bool leaving = false)
+ {
+     if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat())
+         return false;
+     if (bot->InBattleground() || bot->InArena() || bot->inRandomLfgDungeon() || bot->InBattlegroundQueue())
+         return false;
+-    if (bot->IsInFlight())
++    if (!bot->GetSession() || bot->GetSession()->IsLoggingOut() || bot->IsInFlight() || bot->GetVehicle() ||
++        bot->GetTransport() || bot->IsBeingTeleported() || bot->GetGroup() || bot->GetOriginalGroup() ||
++        !bot->FindMap() || bot->GetMap()->Instanceable())
+         return false;
+-    if (bot->GetZoneId() == 876)
+-        return false;
+-    if (Group* grp = bot->GetGroup())
+-    {
+-        for (GroupReference* ref = grp->GetFirstMember(); ref; ref = ref->next())
+-        {
+-            Player* m = ref->GetSource();
+-            if (m && !IsPlayerBot(m))
+-                return false;
+-        }
+-    }
+-    return true;
++
++    // A bot can join a raid or come under player control while queued for a return trip.
++    PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
++    return ai && ai->IsBotAI() && !ai->GetMaster() && (bot->GetZoneId() == 876) == leaving;
+ }
+ 
+ class BotGuildHouseTimerWorldScript : public WorldScript
+@@ -101,6 +95,8 @@ public:
+ 
+     void OnUpdate(uint32 diff) override
+     {
++        if (!g_TeleportBatchSize || !g_TeleportCycleFrequency)
++            return;
+         m_timer += diff;
+         if (m_timer < g_TeleportCycleFrequency * 1000)
+             return;
+@@ -112,7 +108,7 @@ public:
+         for (auto const& entry : ObjectAccessor::GetPlayers())
+         {
+             Player* bot = entry.second;
+-            if (bot && IsPlayerBot(bot) && bot->GetZoneId() == 876)
++            if (bot && bot->IsInWorld() && IsPlayerBot(bot) && bot->GetZoneId() == 876)
+             {
+                 uint32 guildId = bot->GetGuildId();
+                 auto& vec = g_GuildhouseBots[guildId];
+@@ -161,7 +157,6 @@ public:
+                         continue;
+                 }
+ 
+-                uint32 phase = f[1].Get<uint32>();
+                 uint32 mapId = f[2].Get<uint32>();
+                 float  x     = f[3].Get<float>();
+                 float  y     = f[4].Get<float>();
+@@ -172,7 +167,7 @@ public:
+                 for (auto const& q : ObjectAccessor::GetPlayers())
+                 {
+                     Player* bot = q.second;
+-                    if (bot && bot->GetGuildId() == guildId && IsPlayerBot(bot) && IsBotSafeForGuildHouse(bot))
++                    if (bot && bot->GetGuildId() == guildId && IsBotSafeForGuildHouse(bot))
+                     {
+                         candidates.push_back(bot);
+                         if (g_DebugEnabled)
+@@ -201,8 +196,12 @@ public:
+                     ObjectGuid guid = bot->GetGUID();
+                     g_PreviousLocations[guid] = std::make_tuple(
+                         bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation());
+-                    bot->TeleportTo(mapId, x, y, z, ori);
+-                    bot->SetPhaseMask(phase, true);
++                    if (!bot->TeleportTo(mapId, x, y, z, ori))
++                    {
++                        g_PreviousLocations.erase(guid);
++                        continue;
++                    }
++                    // GuildHousePlayerScript sets the phase on arrival, after the zone changes.
+                     ChatHandler(bot->GetSession()).PSendSysMessage("PlayerBot: Teleported to Guild House.");
+                     if (g_DebugEnabled)
+                         LOG_INFO("server.loading","[BotGuildHouse] Teleported in {}", bot->GetName().c_str());
+@@ -226,7 +225,8 @@ public:
+             {
+                 uint32 idx = urand(0, vec.size() - 1);
+                 ObjectGuid guid = vec[idx];
+-                if (Player* bot = ObjectAccessor::FindPlayer(guid); bot && bot->IsInWorld())
++                if (Player* bot = ObjectAccessor::FindPlayer(guid);
++                    IsBotSafeForGuildHouse(bot, true) && bot->GetGuildId() == guildId)
+                 {
+                     uint32 rollOut = urand(1, 100);
+                     if (g_DebugEnabled)
+@@ -238,9 +238,9 @@ public:
+                         if (it != g_PreviousLocations.end())
+                         {
+                             auto const& t = it->second;
+-                            bot->TeleportTo(
+-                                std::get<0>(t), std::get<1>(t), std::get<2>(t),
+-                                std::get<3>(t), std::get<4>(t));
++                            if (!bot->TeleportTo(std::get<0>(t), std::get<1>(t), std::get<2>(t),
++                                                 std::get<3>(t), std::get<4>(t)))
++                                continue;
+                             ChatHandler(bot->GetSession()).PSendSysMessage("PlayerBot: Left Guild House.");
+                             if (g_DebugEnabled)
+                                 LOG_INFO("server.loading","[BotGuildHouse] Teleported out {}", bot->GetName().c_str());

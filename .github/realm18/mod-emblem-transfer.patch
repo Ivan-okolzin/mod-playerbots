@@ -1,0 +1,96 @@
+diff --git a/src/npc_emblem_transfer.cpp b/src/npc_emblem_transfer.cpp
+index 4c414c8..f293b66 100644
+--- a/src/npc_emblem_transfer.cpp
++++ b/src/npc_emblem_transfer.cpp
+@@ -101,38 +101,37 @@ public:
+         {
+             QueryResult result = CharacterDatabase.Query("SELECT emblem_entry, amount FROM emblem_transferences WHERE receiver_guid = {} AND active = 1", player->GetSession()->GetGuidLow());
+             if (result)
+             {
++                bool delivered = false;
+                 do
+                 {
+                     Field* fields = result->Fetch();
+                     uint32 emblemId = fields[0].Get<uint32>();
+                     uint32 amount = fields[1].Get<uint32>();
+ 
+-                    // The next block of code was copied from .additem command
+-                    // <START>
+-
+-                    // check space and find places
+-                    uint32 noSpaceForCount = 0;
++                    // Leave the entire transfer pending when a stack would exceed the currency cap.
+                     ItemPosCountVec dest;
+-                    InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, emblemId, amount, &noSpaceForCount);
+-                    if (msg != EQUIP_ERR_OK)
+-                        amount -= noSpaceForCount;
+-
+-                    if (amount == 0 || dest.empty())
++                    if (!amount || player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, emblemId, amount) != EQUIP_ERR_OK ||
++                        dest.empty())
+                     {
+-                        ChatHandler(player->GetSession()).SendNotification(LANG_ITEM_CANNOT_CREATE, emblemId, noSpaceForCount);
++                        ChatHandler(player->GetSession()).SendNotification(LANG_ITEM_CANNOT_CREATE, emblemId, amount);
+                         continue;
+                     }
+-
+-                    Item* item = player->StoreNewItem(dest, emblemId, true, Item::GenerateItemRandomPropertyId(emblemId));
+-                    if (amount > 0 && item)
++                    if (Item* item = player->StoreNewItem(dest, emblemId, true,
++                                                          Item::GenerateItemRandomPropertyId(emblemId)))
++                    {
++                        CharacterDatabase.DirectExecute(
++                            "UPDATE emblem_transferences SET active = 0, received_timestamp = CURRENT_TIMESTAMP "
++                            "WHERE receiver_guid = {} AND active = 1 AND emblem_entry = {} AND amount = {} LIMIT 1",
++                            player->GetSession()->GetGuidLow(), emblemId, amount);
++                        delivered = true;
+                         player->SendNewItem(item, amount, true, false);
+-                    // <END>
++                    }
+                 } while (result->NextRow());
+ 
+-                CharacterDatabase.Execute("UPDATE emblem_transferences SET active = 0, received_timestamp = CURRENT_TIMESTAMP WHERE receiver_guid = {} AND active = 1", player->GetSession()->GetGuidLow());
+-                ChatHandler(player->GetSession()).SendNotification("Thank you for using the emblem transfer service!");
++                if (delivered)
++                    ChatHandler(player->GetSession()).SendNotification("Thank you for using the emblem transfer service!");
+                 return OnGossipSelect(player, creature, sender, ACTION_CLOSE);
+             }
+         }
+ 
+@@ -173,9 +172,9 @@ public:
+             }
+ 
+             if (emblems < minAmount)
+             {
+-                ChatHandler(player->GetSession()).SendNotification("You don't have enough emblems! The minimum amount is %d", minAmount);
++                ChatHandler(player->GetSession()).SendNotification("You don't have enough emblems! The minimum amount is {}", minAmount);
+                 return OnGossipSelect(player, creature, sender, ACTION_CLOSE);
+             }
+ 
+             SendCharactersList(player, creature, newSender, action);
+@@ -235,16 +234,24 @@ public:
+             return OnGossipSelect(player, creature, sender, ACTION_CLOSE);
+         }
+ 
+         emblemsCount = player->GetItemCount(emblemId);
+-        if (emblemsCount < transferAmount)
++        uint32 minimum = sConfigMgr->GetOption<uint32>("EmblemTransfer.minAmount", 10);
++        if (!ss || !transferAmount || transferAmount < minimum || emblemsCount < transferAmount)
+         {
+             ChatHandler(player->GetSession()).SendNotification("You don't have enough emblems!");
+             return OnGossipSelect(player, creature, sender, ACTION_CLOSE);
+         }
+ 
++        if (penalty < 0.0f || penalty >= 1.0f || action == player->GetSession()->GetGuidLow() ||
++            !CharacterDatabase.Query("SELECT 1 FROM characters WHERE guid = {} AND account = {}", action,
++                                     player->GetSession()->GetAccountId()))
++            return OnGossipSelect(player, creature, sender, ACTION_CLOSE);
++
+         ObjectGuid targetGuid = ObjectGuid::Create<HighGuid::Player>(action);
+         uint32 receivedAmount = transferAmount * (1.0f - penalty);
++        if (!receivedAmount)
++            return OnGossipSelect(player, creature, sender, ACTION_CLOSE);
+         CharacterDatabase.Execute("INSERT INTO emblem_transferences(sender_guid, receiver_guid, emblem_entry, amount) VALUES ({}, {}, {}, {})", player->GetSession()->GetGuidLow(), targetGuid.GetCounter(), emblemId, receivedAmount);
+         player->DestroyItemCount(emblemId, transferAmount, true, false);
+ 
+         player->PlayerTalkClass->ClearMenus(); // Clear window before farewell

@@ -1,0 +1,44 @@
+diff --git a/src/quest_loot_party.cpp b/src/quest_loot_party.cpp
+index a9718e6..6d79e7a 100644
+--- a/src/quest_loot_party.cpp
++++ b/src/quest_loot_party.cpp
+@@ -14,9 +14,10 @@ enum QuestLootParty
+ 
+ class PlayerLootParty : public PlayerScript
+ {
+ public:
+-    PlayerLootParty() : PlayerScript("PlayerLootParty") { }
++    PlayerLootParty() : PlayerScript("PlayerLootParty",
++        { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_BEFORE_FILL_QUEST_LOOT_ITEM }) { }
+ 
+     void OnPlayerLogin(Player* player) override
+     {
+         if (sConfigMgr->GetOption<bool>("QuestParty.Message", false))
+@@ -26,17 +27,19 @@ public:
+     }
+ 
+     void OnPlayerBeforeFillQuestLootItem(Player* /*player*/, LootItem& item) override
+     {
+-        if (sConfigMgr->GetOption<bool>("QuestParty.Enable", false))
+-        {
+-            ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(item.itemid);
++        if (item.freeforall || !item.needs_quest || !sConfigMgr->GetOption<bool>("QuestParty.Enable", false))
++            return;
+ 
+-            if ((itemTemplate->Quality == ITEM_QUALITY_NORMAL) && (itemTemplate->Class == ITEM_CLASS_QUEST) && (itemTemplate->SubClass == ITEM_SUBCLASS_QUEST) && (itemTemplate->Bonding == BIND_QUEST_ITEM))
+-            {
+-                item.freeforall = true;
+-            }
+-        }
++        // Only share drops for which the core checks each recipient's quest log.
++        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemid);
++        if (!proto || proto->HasFlagCu(ITEM_FLAGS_CU_IGNORE_QUEST_STATUS))
++            return;
++
++        if (proto->Quality == ITEM_QUALITY_NORMAL && proto->Class == ITEM_CLASS_QUEST &&
++            proto->SubClass == ITEM_SUBCLASS_QUEST && proto->Bonding == BIND_QUEST_ITEM)
++            item.freeforall = true;
+     }
+ };
+ 
+ void AddLootPartyScripts()

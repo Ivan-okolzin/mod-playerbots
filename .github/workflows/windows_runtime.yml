@@ -16,6 +16,23 @@ jobs:
       CTOOLS_BUILD: all
       # Public repository, exact commit and expected template. Existing realms supply their own SQL.
       SERVICE_MODULES: |
+        DustinHendrickson/mod-player-bot-guildhouse 1d4d649982a523b674321f6ca4c23d11e60c1b7b mod_player_bot_guildhouse.conf
+        abracadaniel22/mod-fly-anywhere 141b789f9b9c99ebf0c5391df9dafb825f967f9a fly-anywhere.conf
+        azerothcore/mod-1v1-arena aae2796bf417763aa71bd4ecd7c1eb1142adcc65 1v1arena.conf
+        azerothcore/mod-account-mounts 65ea80fb9e8c89924556cb050eac5462a668a2cb mod_account_mount.conf
+        azerothcore/mod-cfbg 345a101f9a02360e6fcb656d0ab240a39015b3af CFBG.conf
+        azerothcore/mod-duel-reset e994acd09748995ce23435d4d85913cd44c6a1d6 duelreset.conf
+        azerothcore/mod-emblem-transfer 5d9d0d9ff8c8b80fb33f6615f046b979d5efccb4 emblem_transfer.conf
+        azerothcore/mod-guildhouse 07ef35c87d9d63b11ecd5c823516ae982f7c49e2 mod_guildhouse.conf
+        azerothcore/mod-instance-reset 42ddc011dd6836ad662774472b0b214d32c3ea31 instance-reset.conf
+        azerothcore/mod-low-level-rbg dcb8989b0635fb6de0477818de2579de1930267f low_level_rbg.conf
+        azerothcore/mod-phased-duels 8f122d9c6fb5fc895a232cbc05b30b72ebc455b2 mod_phased_duels.conf
+        azerothcore/mod-rdf-expansion c7a91c5973cda4529495b52b89375913f98726d6 mod-rdf-expansion.conf
+        azerothcore/mod-solo-lfg 3821fe1d108ade8d2b7ad6611e41154e05864c65 SoloLfg.conf
+        dunjeon/mod-TimeIsTime 155aaf1cc61deb7ec89e4a9c828bb35ef4926418 mod-time_is_time.conf
+        hallgaeuer/mod-dynamic-loot-rates 41ffb6a7c5bc78d1c062b8237a9a185892514a32 mod_dynamic_loot_rates.conf
+        madcow/mod-dead-means-dead e74f5687b53cba0d14c9a8a9be9e62f212d8f32d mod_dead_means_dead.conf
+        pangolp/mod-quest-loot-party 6dafc2d89ba48c1f243ada321c8d19496d2cbf2c mod-quest-loot-party.conf
         alterational/mod-junk-to-gold 994797eaf7d010e88d3c27f962518d385f31314b mod-junk-to-gold.conf
         ZhengPeiRu21/mod-individual-progression adc045b00a8a13869c7c0102e207a9e62eacba89 individualProgression.conf
         azerothcore/mod-ale 84b85cc55980dbf67d596f3d5cb34ded10c59102 mod_ale.conf
@@ -66,6 +83,7 @@ jobs:
           sparse-checkout: |
             .github/ipp
             .github/junk
+            .github/realm18
 
       - name: Fetch pinned services and NPCs
         shell: bash
@@ -85,6 +103,13 @@ jobs:
             test "$(git -C "$module" rev-parse HEAD)" = "$sha"
             if [[ "$config" != "-" ]]; then test -f "$module/conf/$config.dist"; fi
           done <<< "$SERVICE_MODULES"
+
+          # Restore the repack modules without installing their base SQL or editing their defaults.
+          for patch in "$PWD"/port/.github/realm18/mod-*.patch; do
+            name=$(basename "$patch" .patch)
+            git -C "a/modules/$name" apply --index --whitespace=error "$patch"
+            git -C "a/modules/$name" diff --cached --exit-code -- conf data
+          done
 
           junk=a/modules/mod-junk-to-gold
           fix="$(pwd)/port/.github/junk/loot.patch"
@@ -244,7 +269,7 @@ jobs:
 
           ./acore.sh compiler configure
           # Check patched modules for API drift before the full build.
-          mapfile -t objects < <(ninja -C var/build/obj -t targets all | sed -En 's@^(.*mod-(individual-progression|junk-to-gold)/.*\.cpp\.obj): .*@\1@p')
+          mapfile -t objects < <(ninja -C var/build/obj -t targets all | sed -En 's@^(.*mod-(1v1-arena|TimeIsTime|account-mounts|cfbg|dead-means-dead|duel-reset|dynamic-loot-rates|emblem-transfer|fly-anywhere|guildhouse|individual-progression|instance-reset|junk-to-gold|low-level-rbg|phased-duels|player-bot-guildhouse|quest-loot-party|rdf-expansion|solo-lfg)/.*\.cpp\.obj): .*@\1@p')
           if (( ${#objects[@]} )); then
             ninja -C var/build/obj -k 0 -j 4 "${objects[@]}"
           fi
@@ -295,6 +320,10 @@ jobs:
           }
           New-Item -Type Directory runtime/lua_scripts | Out-Null
           Copy-Item C:\ac\modules\mod-ale\src\LuaEngine\extensions runtime/lua_scripts -Recurse
+          foreach ($patch in Get-ChildItem 'port/.github/realm18' -Filter 'mod-*.patch' -File | Sort-Object Name) {
+            $hash = (Get-FileHash $patch.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $revisions += "patch-$($patch.BaseName)=$hash"
+          }
           $revisions += "lua=5.2.4-static"
           $revisions += "ipp-patch=$env:IPP_PATCH_SHA256"
           $revisions += "junk-patch=$env:JUNK_PATCH_SHA256"
@@ -393,6 +422,13 @@ jobs:
           }
           foreach ($key in 'ALE.Enabled','RegisterPlayerEvent','AdvanceSkill','buff_npc','npc_reagent_banker','npc_improved_bank','npc_enchantment','npc_transmogrifier','AuctionHouseBot.EnableSeller') {
             if (!$world.Contains($key)) { throw "Missing NPC handler $key" }
+          }
+          foreach ($key in 'Account.Mounts.Enable','EmblemTransfer.minAmount','CostGuildHouse','instanceReset.Enable',
+                            'PlayerbotGuildhouse.TeleportCycleFrequency','QuestParty.Enable','DeadMeansDead.Enable',
+                            'SoloLFG.Enable','DynamicLootRates.Enable','RDF.Expansion','TimeIsTime.Enable',
+                            'Arena1v1.Enable','CFBG.Enable','DuelReset.HealthMana','PhasedDuels.Enable',
+                            'LowLevelRBG.MinLevelRBG','FlyAnywhere.Enabled','Playerbots.LevelBrackets.Enabled') {
+            if (!$world.Contains($key)) { throw "Missing restored feature $key" }
           }
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:OPENSSL_MODULES = $pwd.Path

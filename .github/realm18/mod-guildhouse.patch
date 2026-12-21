@@ -1,0 +1,354 @@
+diff --git a/src/mod_guildhouse.cpp b/src/mod_guildhouse.cpp
+index e7023d4..d1b059d 100644
+--- a/src/mod_guildhouse.cpp
++++ b/src/mod_guildhouse.cpp
+@@ -21,7 +21,8 @@ class GuildData : public DataMap::Base
+ public:
+     GuildData() {}
+     GuildData(uint32 phase, float posX, float posY, float posZ, float ori) : phase(phase), posX(posX), posY(posY), posZ(posZ), ori(ori) {}
+-    uint32 phase;
++    uint32 phase = 0;
++    bool inside = false;
+     float posX;
+     float posY;
+     float posZ;
+@@ -60,6 +61,9 @@ public:
+     bool RemoveGuildHouse(Guild* guild)
+     {
+         uint32 guildPhase = GetGuildPhase(guild);
++        if (!CharacterDatabase.Query("SELECT 1 FROM guild_house WHERE guild = {} AND phase = {} AND map = 1",
++                                     guild->GetId(), guildPhase))
++            return true;
+         QueryResult CreatureResult;
+         QueryResult GameobjResult;
+ 
+@@ -69,6 +73,10 @@ public:
+         CreatureResult = WorldDatabase.Query("SELECT `guid` FROM `creature` WHERE `map`=1 AND `phaseMask`={}", guildPhase);
+ 
+         Map* map = sMapMgr->FindMap(1, 0);
++        if (!map)
++            return false;
++
++        // A phase number alone does not identify a guild house outside GM Island.
+         // Remove creatures from the deleted guild house map
+         if (CreatureResult)
+         {
+@@ -80,6 +88,9 @@ public:
+                 {
+                     if (Creature* creature = map->GetCreature(ObjectGuid::Create<HighGuid::Unit>(cr_data->id, lowguid)))
+                     {
++                        if (creature->GetSpawnId() != lowguid || creature->GetZoneId() != 876 ||
++                            creature->GetPhaseMask() != guildPhase)
++                            continue;
+                         creature->CombatStop();
+                         creature->DeleteFromDB();
+                         creature->AddObjectToRemoveList();
+@@ -99,6 +110,9 @@ public:
+                 {
+                     if (GameObject* gobject = map->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(go_data->id, lowguid)))
+                     {
++                        if (gobject->GetSpawnId() != lowguid || gobject->GetZoneId() != 876 ||
++                            gobject->GetPhaseMask() != guildPhase)
++                            continue;
+                         gobject->SetRespawnTime(0);
+                         gobject->Delete();
+                         gobject->DeleteFromDB();
+@@ -157,7 +171,7 @@ public:
+             // Only show "Sell" option if they have a guild house & have permission to sell it
+             Guild* guild = sGuildMgr->GetGuildById(player->GetGuildId());
+             Guild::Member const* memberMe = guild->GetMember(player->GetGUID());
+-            if (memberMe->IsRankNotLower(sConfigMgr->GetOption<int32>("GuildHouseSellRank", 0)))
++            if (memberMe && memberMe->IsRankNotLower(sConfigMgr->GetOption<int32>("GuildHouseSellRank", 0)))
+             {
+                 AddGossipItemFor(player, GOSSIP_ICON_TABARD, "Sell Guild House!", GOSSIP_SENDER_MAIN, 3, "Are you sure you want to sell your Guild House?", 0, false);
+             }
+@@ -184,9 +198,17 @@ public:
+         float posZ;
+         float ori;
+ 
++        Guild* guild = player->GetGuild();
++        if (!guild)
++            return false;
++
+         switch (action)
+         {
+         case 100: // GM Island
++            if (guild->GetLeaderGUID() != player->GetGUID() ||
++                !player->HasEnoughMoney(sConfigMgr->GetOption<int32>("CostGuildHouse", 10000000)) ||
++                CharacterDatabase.Query("SELECT 1 FROM guild_house WHERE guild = {}", guild->GetId()))
++                return false;
+             map = 1;
+             posX = 16222.972f;
+             posY = 16267.802f;
+@@ -201,6 +223,9 @@ public:
+             break;
+         case 3: // sell back guild house
+         {
++            Guild::Member const* member = guild->GetMember(player->GetGUID());
++            if (!member || !member->IsRankNotLower(sConfigMgr->GetOption<int32>("GuildHouseSellRank", 0)))
++                return false;
+             QueryResult has_gh = CharacterDatabase.Query("SELECT id, `guild` FROM `guild_house` WHERE guild={}", player->GetGuildId());
+             if (!has_gh)
+             {
+@@ -231,9 +256,11 @@ public:
+         case 1: // teleport to guild house
+             TeleportGuildHouse(player->GetGuild(), player, creature);
+             break;
++        default:
++            return false;
+         }
+ 
+-        if (action >= 100)
++        if (action == 100)
+         {
+             CharacterDatabase.Query("INSERT INTO `guild_house` (guild, phase, map, positionX, positionY, positionZ, orientation) VALUES ({}, {}, {}, {}, {}, {}, {})", player->GetGuildId(), GetGuildPhase(player), map, posX, posY, posZ, ori);
+             player->ModifyMoney(-(sConfigMgr->GetOption<int32>("CostGuildHouse", 10000000)));
+@@ -269,6 +296,10 @@ public:
+         // Lets find all of the creatures to be removed
+         CreatureResult = WorldDatabase.Query("SELECT `guid` FROM `creature` WHERE `map` = 1 AND `phaseMask` = '{}'", guildPhase);
+ 
++        if (!map)
++            return false;
++
++        // A phase number alone does not identify a guild house outside GM Island.
+         // Remove creatures from the deleted guild house map
+         if (CreatureResult)
+         {
+@@ -280,6 +311,9 @@ public:
+                 {
+                     if (Creature* creature = map->GetCreature(ObjectGuid::Create<HighGuid::Unit>(cr_data->id, lowguid)))
+                     {
++                        if (creature->GetSpawnId() != lowguid || creature->GetZoneId() != 876 ||
++                            creature->GetPhaseMask() != guildPhase)
++                            continue;
+                         creature->CombatStop();
+                         creature->DeleteFromDB();
+                         creature->AddObjectToRemoveList();
+@@ -299,6 +333,9 @@ public:
+                 {
+                     if (GameObject* gobject = map->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(go_data->id, lowguid)))
+                     {
++                        if (gobject->GetSpawnId() != lowguid || gobject->GetZoneId() != 876 ||
++                            gobject->GetPhaseMask() != guildPhase)
++                            continue;
+                         gobject->SetRespawnTime(0);
+                         gobject->Delete();
+                         gobject->DeleteFromDB();
+@@ -466,7 +503,7 @@ public:
+ 
+     void TeleportGuildHouse(Guild* guild, Player* player, Creature* creature)
+     {
+-        GuildData* guildData = player->CustomData.GetDefault<GuildData>("phase");
++        GuildData* guildData = player->CustomData.GetDefault<GuildData>("GuildHouse.Phase");
+         QueryResult result = CharacterDatabase.Query("SELECT `phase`, `map`,`positionX`, `positionY`, `positionZ`, `orientation` FROM `guild_house` WHERE `guild`={}", guild->GetId());
+ 
+         if (!result)
+@@ -517,8 +554,12 @@ public:
+     {
+         if (newZone == 876)
+             CheckPlayer(player);
+-        else
+-            player->SetPhaseMask(GetNormalPhase(player), true);
++        else if (auto* data = player->CustomData.Get<GuildData>("GuildHouse.Phase"); data && data->inside)
++        {
++            data->inside = false;
++            if (player->GetPhaseMask() == data->phase)
++                player->SetPhaseMask(GetNormalPhase(player), true);
++        }
+     }
+ 
+     bool OnPlayerBeforeTeleport(Player* player, uint32 mapid, float x, float y, float z, float orientation, uint32 options, Unit* target)
+@@ -554,7 +595,10 @@ public:
+ 
+     void CheckPlayer(Player* player)
+     {
+-        GuildData* guildData = player->CustomData.GetDefault<GuildData>("phase");
++        if (player->GetZoneId() != 876)
++            return;
++
++        GuildData* guildData = player->CustomData.GetDefault<GuildData>("GuildHouse.Phase");
+         QueryResult result = CharacterDatabase.Query("SELECT `id`, `guild`, `phase`, `map`,`positionX`, `positionY`, `positionZ`, `orientation` FROM guild_house WHERE `guild` = {}", player->GetGuildId());
+ 
+         if (result)
+@@ -590,10 +634,9 @@ public:
+                 return;
+             }
+ 
++            guildData->inside = true;
+             player->SetPhaseMask(guildData->phase, true);
+         }
+-        else
+-            player->SetPhaseMask(GetNormalPhase(player), true);
+     }
+ 
+     void teleportToDefault(Player* player)
+@@ -616,8 +659,8 @@ public:
+     {
+         static ChatCommandTable GuildHouseCommandTable =
+         {
+-            {"teleport", HandleGuildHouseTeleCommand, SEC_PLAYER, Console::Yes},
+-            {"butler", HandleSpawnButlerCommand, SEC_PLAYER, Console::Yes},
++            {"teleport", HandleGuildHouseTeleCommand, SEC_PLAYER, Console::No},
++            {"butler", HandleSpawnButlerCommand, SEC_PLAYER, Console::No},
+         };
+ 
+         static ChatCommandTable GuildHouseCommandBaseTable =
+@@ -705,7 +748,7 @@ public:
+             return false;
+         }
+ 
+-        GuildData* guildData = player->CustomData.GetDefault<GuildData>("phase");
++        GuildData* guildData = player->CustomData.GetDefault<GuildData>("GuildHouse.Phase");
+         QueryResult result = CharacterDatabase.Query("SELECT `id`, `guild`, `phase`, `map`,`positionX`, `positionY`, `positionZ`, `orientation` FROM `guild_house` WHERE `guild`={}", player->GetGuildId());
+ 
+         if (!result)
+diff --git a/src/mod_guildhouse_butler.cpp b/src/mod_guildhouse_butler.cpp
+index 76642f0..4b15778 100644
+--- a/src/mod_guildhouse_butler.cpp
++++ b/src/mod_guildhouse_butler.cpp
+@@ -15,7 +15,7 @@
+ #include "CreatureAI.h"
+ #include "guildhouse.h"
+ 
+-int cost, GuildHouseInnKeeper, GuildHouseBank, GuildHouseMailBox, GuildHouseAuctioneer, GuildHouseTrainer, GuildHouseVendor, GuildHouseObject, GuildHousePortal, GuildHouseSpirit, GuildHouseProf, GuildHouseBuyRank;
++int GuildHouseInnKeeper, GuildHouseBank, GuildHouseMailBox, GuildHouseAuctioneer, GuildHouseTrainer, GuildHouseVendor, GuildHouseObject, GuildHousePortal, GuildHouseSpirit, GuildHouseProf, GuildHouseBuyRank;
+ 
+ class GuildHouseSpawner : public CreatureScript
+ {
+@@ -45,7 +45,7 @@ public:
+             Guild* guild = sGuildMgr->GetGuildById(player->GetGuildId());
+             Guild::Member const* memberMe = guild->GetMember(player->GetGUID());
+ 
+-            if (!memberMe->IsRankNotLower(GuildHouseBuyRank))
++            if (!memberMe || !memberMe->IsRankNotLower(GuildHouseBuyRank))
+             {
+                 ChatHandler(player->GetSession()).PSendSysMessage("You are not authorized to make Guild House purchases.");
+                 return false;
+@@ -77,6 +77,12 @@ public:
+     bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+     {
+ 
++        Guild* guild = player->GetGuild();
++        Guild::Member const* member = guild ? guild->GetMember(player->GetGUID()) : nullptr;
++        if (!member || !member->IsRankNotLower(GuildHouseBuyRank) || player->GetZoneId() != 876 ||
++            player->GetPhaseMask() != GetGuildPhase(player))
++            return false;
++
+         switch (action)
+         {
+         case 2: // Spawn Class Trainer
+@@ -138,12 +144,11 @@ public:
+         {
+             uint32 auctioneer = 0;
+             auctioneer = player->GetTeamId() == TEAM_ALLIANCE ? 8719 : 9856;
+-            SpawnNPC(auctioneer, player);
++            SpawnNPC(auctioneer, player, GuildHouseAuctioneer);
+             break;
+         }
+         case 9858: // Neutral Auctioneer
+-            cost = GuildHouseAuctioneer;
+-            SpawnNPC(action, player);
++            SpawnNPC(action, player, GuildHouseAuctioneer);
+             break;
+         case 7: // Spawn Profession Trainers
+             ClearGossipMenuFor(player);
+@@ -188,12 +193,10 @@ public:
+         case 10: // PVP toggle
+             break;
+         case 30605: // Banker
+-            cost = GuildHouseBank;
+-            SpawnNPC(action, player);
++            SpawnNPC(action, player, GuildHouseBank);
+             break;
+         case GetCreatureEntry(2): // Innkeeper
+-            cost = GuildHouseInnKeeper;
+-            SpawnNPC(action, player);
++            SpawnNPC(action, player, GuildHouseInnKeeper);
+             break;
+         case 26327: // Paladin
+         case 26324: // Druid
+@@ -205,8 +208,7 @@ public:
+         case 26331: // Warlock
+         case 26332: // Warrior
+         case 29195: // Death Knight
+-            cost = GuildHouseTrainer;
+-            SpawnNPC(action, player);
++            SpawnNPC(action, player, GuildHouseTrainer);
+             break;
+         case 2836:  // Blacksmithing
+         case 8128:  // Mining
+@@ -225,8 +227,7 @@ public:
+         case 19185: // Cooking
+         case 2834:  // Fishing
+         case 19184: // First Aid
+-            cost = GuildHouseProf;
+-            SpawnNPC(action, player);
++            SpawnNPC(action, player, GuildHouseProf);
+             break;
+         case 28692: // Trade Supplies
+         case 28776: // Tabard Vendor
+@@ -235,26 +236,22 @@ public:
+         case 29493: // Ammo & Repair Vendor
+         case 28690: // Stable Master
+         case 2622:  // Poisons Vendor
+-            cost = GuildHouseVendor;
+-            SpawnNPC(action, player);
++            SpawnNPC(action, player, GuildHouseVendor);
+             break;
+         //
+         // Objects
+         //
+         case 184137: // Mailbox
+-            cost = GuildHouseMailBox;
+-            SpawnObject(action, player);
++            SpawnObject(action, player, GuildHouseMailBox);
+             break;
+         case 6491: // Spirit Healer
+-            cost = GuildHouseSpirit;
+-            SpawnNPC(action, player);
++            SpawnNPC(action, player, GuildHouseSpirit);
+             break;
+         case 1685:   // Forge
+         case 4087:   // Anvil
+         case 187293: // Guild Vault
+         case 191028: // Barber Chair
+-            cost = GuildHouseObject;
+-            SpawnObject(action, player);
++            SpawnObject(action, player, GuildHouseObject);
+             break;
+         case GetGameObjectEntry(1): // Darnassus Portal
+         case GetGameObjectEntry(2): // Exodar Portal
+@@ -264,8 +261,7 @@ public:
+         case GetGameObjectEntry(7): // Undercity Portal
+         case GetGameObjectEntry(8): // Shattrath Portal
+         case GetGameObjectEntry(9): // Dalaran Portal
+-            cost = GuildHousePortal;
+-            SpawnObject(action, player);
++            SpawnObject(action, player, GuildHousePortal);
+             break;
+         }
+         return true;
+@@ -276,8 +272,10 @@ public:
+         return player->GetGuildId() + 10;
+     }
+ 
+-    void SpawnNPC(uint32 entry, Player* player)
++    void SpawnNPC(uint32 entry, Player* player, int32 cost)
+     {
++        if (cost < 0 || !player->HasEnoughMoney(cost))
++            return;
+         if (player->FindNearestCreature(entry, VISIBILITY_RANGE, true))
+         {
+             ChatHandler(player->GetSession()).PSendSysMessage("You already have this creature!");
+@@ -329,8 +327,10 @@ public:
+         CloseGossipMenuFor(player);
+     }
+ 
+-    void SpawnObject(uint32 entry, Player* player)
++    void SpawnObject(uint32 entry, Player* player, int32 cost)
+     {
++        if (cost < 0 || !player->HasEnoughMoney(cost))
++            return;
+         if (player->FindNearestGameObject(entry, VISIBLE_RANGE))
+         {
+             ChatHandler(player->GetSession()).PSendSysMessage("You already have this object!");
