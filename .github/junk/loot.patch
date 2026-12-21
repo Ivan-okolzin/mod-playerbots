@@ -1,0 +1,168 @@
+diff --git a/src/junk_to_gold.cpp b/src/junk_to_gold.cpp
+index 4be5925..d1b7223 100644
+--- a/src/junk_to_gold.cpp
++++ b/src/junk_to_gold.cpp
+@@ -1,55 +1,49 @@
+ #include "junk_to_gold.h"
++#include "ObjectAccessor.h"
++#include "ObjectMgr.h"
+ 
+ void JunkToGold::OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid /*lootguid*/)
+ {
+-    if(IsEnabled)
+-    {
+-        if (!item || !item->GetTemplate())
+-            return;
+-
+-        if(isLogEnabled)
+-            LOG_INFO("junktogold", "Player {} Looted Item: {} (Count: {})", player->GetName(), item->GetTemplate()->Name1, count);
+-
+-        if(!IsQuestItem(player, item))
+-            Process(player, item, count);
+-        else
+-            LOG_INFO("junktogold", "Player {} looted Quest Item: {} (Count: {})", player->GetName(), item->GetTemplate()->Name1, count);
+-    }
+-}
+-
+-void JunkToGold::OnPlayerQuestRewardItem(Player* player, Item* item, uint32 count)
+-{
+-    if(IsEnabled)
+-    {
+-        if (!item || !item->GetTemplate())
+-            return;
+-
+-        if(isLogEnabled)
+-            LOG_INFO("junktogold", "Player {} Recieved Quest Reward: {} (Count: {})", player->GetName(), item->GetTemplate()->Name1, count);
+-
+-        Process(player, item, count);
+-    }
++    if (!IsEnabled || !player || !item || !count || count > item->GetCount())
++        return;
++
++    ItemTemplate const* proto = item->GetTemplate();
++    if (!proto || proto->Quality != ITEM_QUALITY_POOR || !proto->SellPrice || proto->StartQuest ||
++        proto->Class == ITEM_CLASS_QUEST || proto->Bonding == BIND_QUEST_ITEM ||
++        skipItemsID.contains(proto->ItemId) || skipItems.contains({proto->Class, proto->SubClass}))
++        return;
++
++    // Other loot listeners still use the item. Resolve the same stack on the next player update.
++    player->m_Events.AddEventAtOffset(
++        [this, owner = player->GetGUID(), guid = item->GetGUID(), pos = item->GetPos(), entry = proto->ItemId, count]()
++        {
++            Player* recipient = ObjectAccessor::FindPlayer(owner);
++            if (!recipient || !Player::IsInventoryPos(pos))
++                return;
++
++            Item* stack = recipient->GetItemByPos(pos);
++            if (!stack || stack->GetGUID() != guid || stack->GetEntry() != entry || stack->IsInTrade() ||
++                stack->GetCount() < count || !stack->GetTemplate() || IsQuestItem(recipient, stack))
++                return;
++
++            Process(recipient, stack, count);
++        },
++        Milliseconds(1));
+ }
+ 
+ bool JunkToGold::IsQuestItem(Player* player, Item* item)
+ {
+-    if(!item || !item->GetTemplate())
+-        return false;
+-
+-    uint32 itemId = item->GetTemplate()->ItemId;
+-    QuestStatusMap& quests = player->getQuestStatusMap();
+-
+-    for(const auto& QUEST_ENTRY : quests)
++    // The final pickup can already have completed the quest when this hook fires.
++    for (auto const& entry : player->getQuestStatusMap())
+     {
+-        uint32 questId = QUEST_ENTRY.first;
+-        const Quest* quest = sObjectMgr->GetQuestTemplate(questId);
+-
+-        if(!quest) continue;
+-
+-        for(uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
++        if (Quest const* quest = sObjectMgr->GetQuestTemplate(entry.first))
+         {
+-            if(quest->RequiredItemId[i] == itemId)
+-                return true;
++            for (uint32 required : quest->RequiredItemId)
++                if (required == item->GetEntry())
++                    return true;
++            for (uint32 source : quest->ItemDrop)
++                if (source == item->GetEntry())
++                    return true;
+         }
+     }
+ 
+@@ -58,34 +52,12 @@ bool JunkToGold::IsQuestItem(Player* player, Item* item)
+ 
+ void JunkToGold::Process(Player* player, Item* item, uint32 count)
+ {
+-    static const std::array<std::string, 8> QUALITY_ARRAY = {
+-        "JunkToGold.Quality.0", "JunkToGold.Quality.1", "JunkToGold.Quality.2",
+-        "JunkToGold.Quality.3", "JunkToGold.Quality.4", "JunkToGold.Quality.5",
+-        "JunkToGold.Quality.6", "JunkToGold.Quality.7"
+-    };
+-
+-    uint32 quality = item->GetTemplate()->Quality;
+-    uint32 iclass = item->GetTemplate()->Class;
+-    uint32 isubclass = item->GetTemplate()->SubClass;
+-    uint32 itemId = item->GetTemplate()->ItemId;
+-
+-    if (quality < QUALITY_ARRAY.size() && sConfigMgr->GetOption<bool>(QUALITY_ARRAY[quality], true))
+-    {
+-        if (skipItemsID.find(itemId) != skipItemsID.end())
+-        {
+-            LOG_INFO("junktogold", "Skipping Item: {} | ID: {} | Class: {} | SubClass: {}", item->GetTemplate()->Name1, item->GetTemplate()->ItemId, iclass, isubclass);
+-            return;
+-        }
++    uint64 money = uint64(item->GetTemplate()->SellPrice) * count;
++    if (!money || money > MAX_MONEY_AMOUNT || !player->ModifyMoney(int32(money)))
++        return;
+ 
+-        if(!skipItems.contains({iclass, isubclass}))
+-        {
+-            SendTransactionInformation(player, item, count);
+-            player->ModifyMoney(item->GetTemplate()->SellPrice * count);
+-            player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+-        }
+-        else
+-            LOG_INFO("junktogold", "Skipping Item: {} | ID: {} | Class: {} | SubClass: {}", item->GetTemplate()->Name1, item->GetTemplate()->ItemId, iclass, isubclass);
+-    }
++    SendTransactionInformation(player, item, count);
++    player->DestroyItemCount(item, count, true);
+ }
+ 
+ void JunkToGold::SendTransactionInformation(Player* player, Item* item, uint32 count)
+diff --git a/src/junk_to_gold.h b/src/junk_to_gold.h
+index d75e0ee..69b3e6e 100644
+--- a/src/junk_to_gold.h
++++ b/src/junk_to_gold.h
+@@ -18,9 +18,10 @@ private:
+     bool isLogEnabled;
+ 
+ public:
+-	JunkToGold() : PlayerScript("JunkToGold")
++    JunkToGold() : PlayerScript("JunkToGold", {PLAYERHOOK_ON_LOOT_ITEM})
+     {
+-        IsEnabled = sConfigMgr->GetOption<bool>("JunkToGold.Enable", true);
++        IsEnabled = sConfigMgr->GetOption<bool>("JunkToGold.Enable", false) &&
++                    sConfigMgr->GetOption<bool>("JunkToGold.Quality.0", false);
+         isLogEnabled = sConfigMgr->GetOption<bool>("JunkToGold.Logging.Enable", true);
+ 
+         std::string SkipList = sConfigMgr->GetOption<std::string>("JunkToGold.SkipItems", "");
+@@ -49,10 +50,12 @@ public:
+ 
+         LOG_DEBUG("junktogold", "Loaded {} skipped item class-subclass pairs.", skipItems.size());
+         LOG_DEBUG("junktogold", "Loaded {} skipped item IDs.", skipItemsID.size());
++        if (IsEnabled)
++            LOG_INFO("server.loading", "JunkToGold enabled for gray loot, {} class exclusions, {} item exclusions",
++                     skipItems.size(), skipItemsID.size());
+     }
+ 
+-	void OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid lootguid) override;
+-	void OnPlayerQuestRewardItem(Player* player, Item* item, uint32 count) override;
++    void OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid lootguid) override;
+ 
+ private:
+     bool IsQuestItem(Player* player, Item* item);

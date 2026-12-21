@@ -16,6 +16,7 @@ jobs:
       CTOOLS_BUILD: all
       # Public repository, exact commit and expected template. Existing realms supply their own SQL.
       SERVICE_MODULES: |
+        alterational/mod-junk-to-gold 994797eaf7d010e88d3c27f962518d385f31314b mod-junk-to-gold.conf
         ZhengPeiRu21/mod-individual-progression adc045b00a8a13869c7c0102e207a9e62eacba89 individualProgression.conf
         azerothcore/mod-ale 84b85cc55980dbf67d596f3d5cb34ded10c59102 mod_ale.conf
         NathanHandley/mod-ah-bot-plus 5561885b8b44456a09c7536b2725ea3416da790c mod_ahbot.conf
@@ -62,7 +63,9 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: port
-          sparse-checkout: .github/ipp
+          sparse-checkout: |
+            .github/ipp
+            .github/junk
 
       - name: Fetch pinned services and NPCs
         shell: bash
@@ -82,6 +85,12 @@ jobs:
             test "$(git -C "$module" rev-parse HEAD)" = "$sha"
             if [[ "$config" != "-" ]]; then test -f "$module/conf/$config.dist"; fi
           done <<< "$SERVICE_MODULES"
+
+          junk=a/modules/mod-junk-to-gold
+          fix="$(pwd)/port/.github/junk/loot.patch"
+          git -C "$junk" apply --index --whitespace=error "$fix"
+          git -C "$junk" diff --cached --exit-code -- conf
+          echo "JUNK_PATCH_SHA256=$(sha256sum "$fix" | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
           ipp=a/modules/mod-individual-progression
           patch="$(pwd)/port/.github/ipp/compat.patch"
@@ -234,8 +243,8 @@ jobs:
           rm -rf var/build/obj
 
           ./acore.sh compiler configure
-          # Compile all IPP translation units first to surface API drift before the full build.
-          mapfile -t objects < <(ninja -C var/build/obj -t targets all | sed -n 's|^\(.*mod-individual-progression/.*\.cpp\.obj\): .*|\1|p')
+          # Check patched modules for API drift before the full build.
+          mapfile -t objects < <(ninja -C var/build/obj -t targets all | sed -En 's@^(.*mod-(individual-progression|junk-to-gold)/.*\.cpp\.obj): .*@\1@p')
           if (( ${#objects[@]} )); then
             ninja -C var/build/obj -k 0 -j 4 "${objects[@]}"
           fi
@@ -288,6 +297,7 @@ jobs:
           Copy-Item C:\ac\modules\mod-ale\src\LuaEngine\extensions runtime/lua_scripts -Recurse
           $revisions += "lua=5.2.4-static"
           $revisions += "ipp-patch=$env:IPP_PATCH_SHA256"
+          $revisions += "junk-patch=$env:JUNK_PATCH_SHA256"
           $revisions += "auction-fix=$env:AH_FIX"
           $revisions | Set-Content runtime/revisions.txt
 
@@ -372,11 +382,14 @@ jobs:
             if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Checksum mismatch for $file" }
           }
           $world = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path worldserver.exe).Path))
-          foreach ($file in 'modules/individualProgression.conf.dist','modules/mod_ale.conf.dist','lua_scripts/extensions/ObjectVariables.ext','lua_scripts/extensions/_Misc.ext') {
+          foreach ($file in 'modules/mod-junk-to-gold.conf.dist','modules/individualProgression.conf.dist','modules/mod_ale.conf.dist','lua_scripts/extensions/ObjectVariables.ext','lua_scripts/extensions/_Misc.ext') {
             if (!(Test-Path $file -PathType Leaf)) { throw "Missing runtime file $file" }
           }
           foreach ($key in 'IndividualProgression.Enable','mod-individual-progression','npc_ipp_we','npc_mod_war_effort_quartermaster','gobject_ipp_si','npc_ipp_wotlk_icc','npc_ipp_tbc','boss_kelthuzad_40','boss_onyxia_40') {
             if (!$world.Contains($key)) { throw "Missing IPP handler $key" }
+          }
+          foreach ($key in 'JunkToGold.Enable','JunkToGold.Quality.0','JunkToGold.SkipItemsID','JunkToGold enabled for gray loot') {
+            if (!$world.Contains($key)) { throw "Missing junk sale handler $key" }
           }
           foreach ($key in 'ALE.Enabled','RegisterPlayerEvent','AdvanceSkill','buff_npc','npc_reagent_banker','npc_improved_bank','npc_enchantment','npc_transmogrifier','AuctionHouseBot.EnableSeller') {
             if (!$world.Contains($key)) { throw "Missing NPC handler $key" }
