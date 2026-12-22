@@ -1,20 +1,20 @@
 {
   "module": "e21bcf672dac65fb7fced607e20f94b7296b3c57",
   "workflow": "eec25ed4fbbf5f44ac3cee1e36b05e92dca39e4f",
-  "installed": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
+  "installed": "e21bcf672dac65fb7fced607e20f94b7296b3c57",
   "agents": [
     {
       "name": "Основной реалм",
       "task": "Команды четырём ботам в группе",
-      "event": "Проверяем распознавание 18 команд и собираем комплект. На ASUS продолжает работать версия 1.0.8.",
-      "active": true,
-      "time": "2026-12-22T19:48:59+05:00"
+      "event": "Готово на ASUS. Включены 18 команд в группе и личных сообщениях. Проверены сборка, запуск и доступность реалма. Осталась проверка команд в игре.",
+      "active": false,
+      "time": "2026-12-22T21:45:55+05:00"
     }
   ],
   "target": "main",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "core": "e7e2e288e7d9ec30e2dfe6f417178a95986fcbb2",
-  "verified_at": "2026-12-21T19:52:37+05:00",
+  "verified_at": "2026-12-22T21:45:55+05:00",
   "dual_spec": {
     "level": 10,
     "cost": 0,
@@ -72,7 +72,7 @@
     "zones": 20
   },
   "ipp_patch_sha256": "c5e3ab2b2d6324220c5c7de40511e49c16e9231b099ed647f3e6d2c25d50ab95",
-  "junk_patch_sha256": "225175b6040df24286a0413e1e90ad5c989a43286b958e6093b8e3f9c4cd279e",
+  "junk_patch_sha256": "30a1c568321837ff939b3da9db630e6eddf0499e46991225faa7e81a4b133563",
   "realm18_patches": {
     "mod-1v1-arena": "0621aeee7a0ee2d19d809914a36eadeb4a424e823b47030563781f036421dc35",
     "mod-account-mounts": "39c6752f66be04d2ae7437122c8c78bc53a90dbc70999007d2d21bad5fa9fcdd",
@@ -82,6 +82,5 @@
     "mod-guildhouse": "84cb524eb39910c6253774ab989f6ef9bd1b0810d7a38e9bb3ec1db0d9bad8b3",
     "mod-player-bot-guildhouse": "d3e7eb5d6a90f54394e614bda997b25f3730969babba48721a61cbe405a63302",
     "mod-quest-loot-party": "eac6c3afcfd0ba8540b456640451d31b45f872dddb9a0d4a989e1f50edbda62c"
-  },
-  "status": "Сборка Windows"
+  }
 }
