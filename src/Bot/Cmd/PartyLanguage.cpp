@@ -336,6 +336,9 @@ bool Blocked(Words const& words, std::string_view original)
 {
     if (original.find('?') != original.npos && !Has(words, {"можешь", "можете", "прошу", "мог", "могли"}))
         return true;
+    if (Has(words, {"подожди", "подождите", "подождем", "погоди", "повремени", "повремените", "постой", "постойте",
+                    "завтра", "через", "отложи", "отложите", "позднее", "спасибо", "слышал", "слышала", "обсудим"}))
+        return true;
     return Has(words,
                {"не",     "нет",  "нельзя",  "никаких", "ни",      "погоди", "погодите", "отмени", "потом", "отмена",
                 "позже",  "рано", "зачем",   "почему",  "как",     "когда",  "если",     "вдруг",  "перед", "после",
@@ -354,9 +357,39 @@ std::string Resource(Words const& words)
     return {};
 }
 
-bool ReadItem(Interpretation& result, Words const& words, std::string_view original)
+// Only the words outside a link may specify a quantity. Item fields and display names can contain numbers.
+bool ExtractItem(std::string_view text, std::string& clean, std::string& item)
 {
-    auto link = original.find("|Hitem:");
+    auto const link = text.find("|Hitem:");
+    if (link == text.npos || text.find("|Hitem:", link + 1) != text.npos)
+        return false;
+
+    auto const id = text.substr(link + 7);
+    auto const digits = id.find_first_not_of("0123456789");
+    if (!digits || digits > 9 || id.front() == '0' || (id[digits] != ':' && id[digits] != '|'))
+        return false;
+
+    auto const label = text.find("|h[", link);
+    if (label == text.npos)
+        return false;
+    auto end = text.find("]|h", label + 3);
+    if (end == text.npos)
+        return false;
+    end += 3;
+    if (text.substr(end, 2) == "|r")
+        end += 2;
+    auto const start = link >= 10 && text.substr(link - 10, 2) == "|c" ? link - 10 : link;
+    auto const prefix = text.substr(0, start);
+    auto const suffix = text.substr(end);
+    if (prefix.find('|') != prefix.npos || suffix.find('|') != suffix.npos)
+        return false;
+    clean = Normalize(std::string(prefix) + " itemlink " + std::string(suffix));
+    item = "item:" + std::string(id.substr(0, digits));
+    return true;
+}
+
+bool ReadItem(Interpretation& result, Words const& words, std::string const& item)
+{
     std::string name;
     bool started = false;
     for (auto word : words)
@@ -370,10 +403,6 @@ bool ReadItem(Interpretation& result, Words const& words, std::string_view origi
         if (!started || word == "мне" || word == "весь" || word == "все" || word == "всю" || word == "вся" ||
             word == "пожалуйста" || word == "свою" || word == "свои")
             continue;
-        if (link != original.npos && word.starts_with("c") && word.size() >= 9)
-            break;
-        if (link != original.npos && word.starts_with("hitem"))
-            break;
         if (word.front() >= '0' && word.front() <= '9')
         {
             if (result.Count)
@@ -389,13 +418,11 @@ bool ReadItem(Interpretation& result, Words const& words, std::string_view origi
     }
     if (!started)
         return false;
-    if (link != original.npos)
+    if (!item.empty())
     {
-        auto id = original.substr(link + 7);
-        auto end = id.find_first_not_of("0123456789");
-        if (!end || end > 9 || original.find("|Hitem:", link + 1) != original.npos)
+        if (name != "itemlink")
             return false;
-        result.Argument = "item:" + std::string(id.substr(0, end));
+        result.Argument = item;
         return true;
     }
     if (name == "медной руды" || name == "медную руду" || name == "медная руда")
@@ -405,6 +432,68 @@ bool ReadItem(Interpretation& result, Words const& words, std::string_view origi
         category.clear();
     result.Argument = !category.empty() && name.find(' ') == name.npos ? category : name;
     return !result.Argument.empty();
+}
+
+bool GiveRequest(Words const& words)
+{
+    return Has(words, {"дай", "отдай", "передай", "дайте", "отдайте", "передайте", "скинь", "отдавай"});
+}
+
+bool PullRequest(Words const& words)
+{
+    // Unknown addressees, delayed requests and secondary orders must not start a fight.
+    constexpr std::string_view allowed[] = {
+        "танк",       "ребята", "прошу",  "быстро",  "сейчас",     "давай",    "давайте",  "пожалуйста", "можешь",
+        "можете",     "пул",    "пулл",   "пульни",  "пуль",       "пульте",   "пуллите",  "запуль",     "запульте",
+        "тяни",       "тащи",   "тяните", "начинай", "притяни",    "затащи",   "запульни", "бой",        "этого",
+        "вот",        "того",   "его",    "мою",     "цель",       "сюда",     "ко",       "мне",        "выделенного",
+        "выбранного", "моба",   "босса",  "врага",   "противника", "которого", "выделил"};
+    for (auto word : words)
+        if (std::find(std::begin(allowed), std::end(allowed), word) == std::end(allowed))
+            return false;
+    return true;
+}
+
+bool UnsafeNativePull(std::string_view text)
+{
+    constexpr std::string_view separator = "\\\\";
+    while (!text.empty())
+    {
+        auto const end = text.find(separator);
+        auto const segment = text.substr(0, end);
+        auto const clean = Normalize(segment);
+        if ((clean == "pull" || clean.starts_with("pull ")) &&
+            ((clean != "pull" && clean != "pull back" && clean != "pull rti") ||
+             segment.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ \t") != segment.npos))
+            return true;
+        if (end == text.npos)
+            break;
+        text.remove_prefix(end + separator.size());
+    }
+    return false;
+}
+
+bool ResurrectionRequest(Words const& words, bool battle)
+{
+    // A reference to a cooldown or a story about a previous resurrection is not an order.
+    for (auto word : words)
+    {
+        constexpr std::string_view allowed[] = {
+            "друид",       "друиды",   "хил",        "хилы",      "ребята",    "прошу",   "пожалуйста",  "можешь",
+            "можете",      "быстро",   "давай",      "давайте",   "срочно",    "сейчас",  "дай",         "дайте",
+            "сделай",      "сделайте", "используй",  "брез",      "брес",      "батлрес", "батлрез",     "боевой",
+            "боевым",      "боевого",  "рес",        "рез",       "ресом",     "резом",   "воскрешение", "ресни",
+            "ресните",     "воскреси", "воскресите", "воскрешай", "поднимите", "подними", "резни",       "ресай",
+            "меня",        "мне",      "танка",      "танку",     "хила",      "лекаря",  "хилера",      "цель",
+            "выделенного", "всех",     "погибших",   "мертвых"};
+        if (std::find(std::begin(allowed), std::end(allowed), word) == std::end(allowed))
+            return false;
+    }
+
+    bool const group = Has(words, {"всех", "погибших", "мертвых"});
+    int const targets = int(Has(words, {"меня", "мне"})) + int(Has(words, {"танка", "танку"})) +
+                        int(Has(words, {"хила", "лекаря", "хилера"})) + int(Has(words, {"цель", "выделенного"}));
+    return targets + int(group) <= 1 && !(battle && group);
 }
 }  // namespace
 
@@ -416,6 +505,14 @@ Interpretation Interpret(std::string const& text)
         return out;
 
     std::string clean = Normalize(text);
+    std::string item;
+    if (text.find("|Hitem:") != text.npos && GiveRequest(Split(clean)))
+    {
+        // Never send rejected requests with links into the legacy automatic trade handler.
+        out.BlockLegacy = true;
+        if (!ExtractItem(text, clean, item))
+            return out;
+    }
     for (std::string_view word : {"пожалуйста", "срочно", "немедленно", "плиз"})
     {
         if (clean.starts_with(std::string(word) + " "))
@@ -426,15 +523,16 @@ Interpretation Interpret(std::string const& text)
     Words words = Split(clean);
     if (words.empty())
         return out;
-    bool const legacyPull = words.front() == "pull" && text != "pull";
-    out.BlockLegacy =
-        legacyPull && (Blocked(words, text) ||
-                       text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789") !=
-                           std::string::npos);
+    if (words.front() == "pull" || text.find("\\\\") != text.npos)
+    {
+        // The native handler progressively strips trailing words until it finds a registered trigger.
+        out.BlockLegacy = out.BlockLegacy || UnsafeNativePull(text);
+        return out;
+    }
 
     if (text.find_first_of(";\"\n") != text.npos || text.find("«") != text.npos || text.find("»") != text.npos ||
-        Has(words, {"и", "или", "либо", "затем", "вместо", "говорит", "сказала", "просил", "цитата",
-                    "думал", "он", "она", "они", "вот", "хочет", "писал", "вчера", "обсуждаем", "нужно ли"}))
+        Has(words, {"и", "или", "либо", "затем", "вместо", "говорит", "сказала", "просил", "цитата", "думал", "он",
+                    "она", "они", "вот", "хочет", "писал", "вчера", "обсуждаем", "нужно ли"}))
         return out;
 
     if (words.size() > 1 && (words.front() == "танк" || words.front() == "дд" || words.front() == "хил"))
@@ -446,7 +544,8 @@ Interpretation Interpret(std::string const& text)
                 if (entry.Phrase == command && (entry.Action == Kind::Heal || entry.Action == Kind::Pull ||
                                                 entry.Action == Kind::Focus || entry.Action == Kind::Stop))
                 {
-                    out.Action = entry.Action;
+                    if (entry.Action != Kind::Pull || words.front() == "танк")
+                        out.Action = entry.Action;
                     return out;
                 }
     }
@@ -465,7 +564,7 @@ Interpretation Interpret(std::string const& text)
         return out;
 
     auto has = [&](std::initializer_list<std::string_view> forms) { return Has(words, forms); };
-    bool const give = has({"дай", "отдай", "передай", "дайте", "отдайте", "передайте", "скинь", "отдавай"});
+    bool const give = GiveRequest(words);
     bool const battle = has({"брез", "брес", "батлрес", "батлрез"}) ||
                         (has({"боевой", "боевым", "боевого"}) && has({"рес", "рез", "ресом", "резом", "воскрешение"}));
     bool const rez = battle || has({"рес", "ресни", "ресните", "воскреси", "воскресите", "воскрешай", "поднимите",
@@ -477,9 +576,12 @@ Interpretation Interpret(std::string const& text)
     bool const buy = has({"закупи", "купите", "купи", "докупи", "пополни", "закупите", "закупись"});
     if (int(give) + int(rez) + int(pull) + int(open) + int(gather) + int(buy) > 1)
         return out;
+    if ((pull || open || gather || buy || give || rez) &&
+        has({"стоп", "отбой", "стой", "стойте", "стоять", "ждите", "жди", "прекратите", "остановитесь", "хватит"}))
+        return out;
     if (give)
     {
-        if (ReadItem(out, words, text))
+        if (text.find(" -") == text.npos && ReadItem(out, words, item))
             out.Action = Kind::Give;
         return out;
     }
@@ -487,6 +589,8 @@ Interpretation Interpret(std::string const& text)
         return out;
     if (rez)
     {
+        if (!ResurrectionRequest(words, battle))
+            return out;
         out.Action = Kind::Resurrect;
         if (battle)
             out.Argument = "battle";
@@ -537,7 +641,7 @@ Interpretation Interpret(std::string const& text)
     switch (prediction)
     {
         case Kind::Pull:
-            if (!pull || (has({"начинай"}) && !has({"бой"})))
+            if (!pull || !PullRequest(words) || (has({"начинай"}) && !has({"бой"})))
                 return out;
             break;
         case Kind::Focus:

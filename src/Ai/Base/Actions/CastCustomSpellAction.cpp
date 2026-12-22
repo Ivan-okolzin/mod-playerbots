@@ -344,12 +344,19 @@ bool CastRandomSpellAction::castSpell(uint32 spellId, WorldObject* wo)
 
 bool DisEnchantRandomItemAction::Execute(Event /*event*/)
 {
+    // CastCustomSpellAction can redirect item spells to the trade window.
+    if (bot->GetTradeData())
+        return false;
+
     std::vector<Item*> items =
         AI_VALUE2(std::vector<Item*>, "inventory items", "usage " + std::to_string(ITEM_USAGE_DISENCHANT));
     std::reverse(items.begin(), items.end());
 
     for (auto& item : items)
     {
+        if (!item || item->IsInTrade() || PartyOrders::IsKeptLoot(bot, item->GetEntry()))
+            continue;
+
         // Don't touch rare+ items if with real player/guild
         if ((botAI->HasGameClientMaster() || botAI->IsInRealGuild()) &&
             item->GetTemplate()->Quality > ITEM_QUALITY_UNCOMMON)

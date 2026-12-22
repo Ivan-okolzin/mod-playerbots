@@ -5,14 +5,17 @@
  */
 
 #include "EquipAction.h"
+
+#include <utility>
+
 #include "Event.h"
 #include "ItemCountValue.h"
 #include "ItemPackets.h"
 #include "ItemUsageValue.h"
 #include "ItemVisitors.h"
+#include "PartyLoot.h"
 #include "Playerbots.h"
 #include "StatsWeightCalculator.h"
-#include <utility>
 
 bool EquipAction::Execute(Event event)
 {
@@ -64,6 +67,10 @@ void EquipAction::EquipItem(FindItemVisitor* visitor)
 
 void EquipAction::EquipItem(Item* item)
 {
+    // The core marks items in trade only during final acceptance.
+    if (!item || bot->GetTradeData() || item->IsInTrade() || PartyOrders::IsKeptLoot(bot, item->GetEntry()))
+        return;
+
     uint8 bagIndex = item->GetBagSlot();
     uint8 slot = item->GetSlot();
     ItemTemplate const* itemProto = item->GetTemplate();
@@ -332,6 +339,9 @@ void EquipAction::EquipItem(Item* item)
 
 ItemIds EquipAction::SelectInventoryItemsToEquip()
 {
+    if (bot->GetTradeData())
+        return {};
+
     CollectItemsVisitor visitor;
     IterateItems(&visitor, ITERATE_ITEMS_IN_BAGS);
 
@@ -346,9 +356,10 @@ ItemIds EquipAction::SelectInventoryItemsToEquip()
         if (!itemTemplate)
             continue;
 
-        //TODO Expand to Glyphs and Gems, that can be placed in equipment
-        //Pre-filter non-equipable items
-        if (itemTemplate->InventoryType == INVTYPE_NON_EQUIP)
+        // TODO Expand to Glyphs and Gems, that can be placed in equipment
+        // Pre-filter non-equipable items
+        if (itemTemplate->InventoryType == INVTYPE_NON_EQUIP || item->IsInTrade() ||
+            PartyOrders::IsKeptLoot(bot, item->GetEntry()))
             continue;
 
         int32 randomProperty = item->GetItemRandomPropertyId();

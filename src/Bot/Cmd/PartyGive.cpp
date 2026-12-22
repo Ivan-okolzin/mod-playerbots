@@ -277,14 +277,45 @@ bool AdvanceDelivery(Delivery& delivery, Player* bot, Player* sender)
     if (!Unchanged(batch, bot, sender))
         return false;
 
+    // A trade can complete even if the core returns one slot to its original owner.
+    // Compare totals by entry because incoming stacks can merge in the player's bags.
+    struct Balance
+    {
+        uint32 Requested = 0;
+        uint32 Bot = 0;
+        uint32 Recipient = 0;
+    };
+    std::map<uint32, Balance> balances;
+    for (Stack const& entry : batch.Stacks)
+        balances[entry.Entry].Requested += entry.Count;
+    for (auto& [id, balance] : balances)
+    {
+        balance.Bot = bot->GetItemCount(id);
+        balance.Recipient = sender->GetItemCount(id);
+    }
+
     WorldPacket accept(CMSG_ACCEPT_TRADE, sizeof(uint32));
     accept << uint32(0);
     bot->GetSession()->HandleAcceptTradeOpcode(accept);
     if (GetWindow(batch.Bot) != Window::Complete || bot->GetTradeData() || sender->GetTradeData())
         return false;
 
-    for (Stack const& entry : batch.Stacks)
-        Delivered(bot, entry.Entry, entry.Count);
+    bool complete = true;
+    for (auto const& [id, balance] : balances)
+    {
+        uint32 const left = bot->GetItemCount(id);
+        uint32 const received = sender->GetItemCount(id);
+        uint32 const sent = balance.Bot > left ? balance.Bot - left : 0;
+        uint32 const gained = received > balance.Recipient ? received - balance.Recipient : 0;
+        uint32 const confirmed = std::min({sent, gained, balance.Requested});
+        if (confirmed)
+            Delivered(bot, id, confirmed);
+        if (confirmed != balance.Requested)
+            complete = false;
+    }
+    if (!complete)
+        return false;
+
     ForgetWindow(batch.Bot);
     delivery.Batches.pop_front();
     delivery.Started = false;

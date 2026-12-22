@@ -22,6 +22,7 @@
 #include "Log.h"
 #include "LootMgr.h"
 #include "ObjectMgr.h"
+#include "PartyLoot.h"
 #include "PerfMonitor.h"
 #include "PetDefines.h"
 #include "Player.h"
@@ -1960,6 +1961,8 @@ public:
     bool Visit(Item* item) override
     {
         uint32 id = item->GetTemplate()->ItemId;
+        if (PartyOrders::IsKeptLoot(bot, id))
+            return true;
         if (CanKeep(id))
         {
             keep.insert(id);
@@ -4002,7 +4005,8 @@ static void DestroyObsoleteAmmo(Player* bot, ItemTemplate const* ammo)
                     collect(item);
 
     for (Item* item : obsolete)
-        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        if (!PartyOrders::IsKeptLoot(bot, item->GetEntry()))
+            bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
 }
 
 void PlayerbotFactory::InitAmmo()
@@ -4565,7 +4569,8 @@ void PlayerbotFactory::CleanupConsumables() // remove old consumables as part of
     }
 
     for (Item* item : itemsToDelete)
-        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        if (!PartyOrders::IsKeptLoot(bot, item->GetEntry()))
+            bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
 }
 
 void PlayerbotFactory::InitGlyphs(bool increment)

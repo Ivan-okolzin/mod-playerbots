@@ -5,16 +5,46 @@
  */
 
 #include "Engine.h"
+
 #include "Action.h"
 #include "AttackAction.h"
 #include "Event.h"
+#include "FishingAction.h"
 #include "FollowActions.h"
 #include "GenericSpellActions.h"
+#include "MoveToRpgTargetAction.h"
+#include "MoveToTravelTargetAction.h"
 #include "PerfMonitor.h"
 #include "Playerbots.h"
+#include "PositionAction.h"
 #include "Queue.h"
+#include "ReachTargetActions.h"
 #include "Strategy.h"
 #include "Timer.h"
+
+namespace
+{
+// Some encounter dodges have the same or lower relevance than routine positioning.
+// Suppress only autonomous movement. Encounter actions and danger avoidance still run.
+bool RoutineMovement(Action* action, Event& event)
+{
+    if (!dynamic_cast<MovementAction*>(action))
+        return false;
+
+    // Ingvar and Tharon'ja reuse standard actions with their own encounter triggers.
+    if (dynamic_cast<SetBehindTargetAction*>(action))
+        return event.GetSource() == "not behind target";
+    if (dynamic_cast<ReachMeleeAction*>(action) && event.GetSource().ends_with(" and enemy out of melee"))
+        return false;
+
+    return dynamic_cast<ReachTargetAction*>(action) || dynamic_cast<CombatFormationMoveAction*>(action) ||
+           dynamic_cast<MoveOutOfCollisionAction*>(action) || dynamic_cast<MoveOutOfEnemyContactAction*>(action) ||
+           dynamic_cast<MoveFromGroupAction*>(action) || dynamic_cast<MoveNearWaterAction*>(action) ||
+           dynamic_cast<MoveRandomAction*>(action) || dynamic_cast<MoveToLootAction*>(action) ||
+           dynamic_cast<MoveToPositionAction*>(action) || dynamic_cast<MoveToRpgTargetAction*>(action) ||
+           dynamic_cast<MoveToTravelTargetAction*>(action);
+}
+}  // namespace
 
 Engine::Engine(PlayerbotAI* botAI, AiObjectContext* factory) : PlayerbotAIAware(botAI), aiObjectContext(factory)
 {
@@ -603,11 +633,8 @@ bool Engine::ListenAndExecute(Action* action, Event event)
         return actionExecuted;
     }
 
-    // Keep emergency movement and raid positioning available during a manual stay.
     if (aiObjectContext->PartyManualMovement && action->getRelevance() < ACTION_RAID &&
-        (dynamic_cast<FollowAction*>(action) ||
-         (aiObjectContext->PartyHoldPosition && dynamic_cast<MovementAction*>(action) &&
-          !dynamic_cast<AttackAction*>(action))))
+        (dynamic_cast<FollowAction*>(action) || (aiObjectContext->PartyHoldPosition && RoutineMovement(action, event))))
         return false;
 
     if (aiObjectContext->PartyResurrecting && dynamic_cast<ResurrectPartyMemberAction*>(action))

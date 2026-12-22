@@ -9,8 +9,8 @@
 #include <map>
 #include <vector>
 
-#include "AttackAction.h"
 #include "AttackersValue.h"
+#include "ChooseTargetActions.h"
 #include "Engine.h"
 #include "FollowActions.h"
 #include "GenericSpellActions.h"
@@ -134,10 +134,11 @@ bool ValidEnemy(Player* bot, Unit* target)
     return !GatherStrategyTargetExclusions(GET_PLAYERBOT_AI(bot), type).contains(target->GetGUID());
 }
 
-class OrderedAttack final : public AttackAction
+// Encounter multipliers identify DPS assistance by its concrete action type.
+class OrderedAttack final : public DpsAssistAction
 {
 public:
-    OrderedAttack(PlayerbotAI* ai, Unit* target) : AttackAction(ai, "dps assist"), _target(target) {}
+    OrderedAttack(PlayerbotAI* ai, Unit* target) : DpsAssistAction(ai), _target(target) {}
     Unit* GetTarget() override { return _target; }
 
 private:

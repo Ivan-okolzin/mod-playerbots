@@ -12,8 +12,10 @@
 #include <list>
 #include <map>
 #include <mutex>
+#include <unordered_set>
 
 #include "CellImpl.h"
+#include "CharacterDatabase.h"
 #include "Event.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -54,6 +56,8 @@ std::mutex inventoryLock;
 std::map<ObjectGuid, ObjectGuid> sources;
 using Counts = std::map<uint32, uint32>;
 std::map<ObjectGuid, Counts> held;
+// Populated once at startup and consumed on the world thread, before bot AI can clean its bags.
+std::unordered_set<uint32> savedOwners;
 
 // One character setting, serialized by the core at the usual character save.
 // Index 0 holds the number of (entry, count) pairs. Never use an item ID as an array index.
@@ -364,9 +368,26 @@ bool IsOrderedLoot(Player* bot, ObjectGuid source)
     return it != sources.end() && it->second == source;
 }
 
+void IndexSavedLoot()
+{
+    // GetPlayerSetting creates missing keys. Avoid empty settings and per-login queries for unrelated bots.
+    if (QueryResult rows = CharacterDatabase.Query("SELECT guid FROM character_settings WHERE source = '{}' "
+                                                   "AND data NOT LIKE '0 %'",
+                                                   StorageKey))
+        do
+        {
+            savedOwners.insert(rows->Fetch()[0].Get<uint32>());
+        } while (rows->NextRow());
+}
+
+void RestoreSavedLoot(Player* bot)
+{
+    if (savedOwners.erase(bot->GetGUID().GetCounter()))
+        RestoreLoot(bot);
+}
+
 void RestoreLoot(Player* bot)
 {
-    // GetPlayerSetting creates missing keys, so only call this for a verified order recipient.
     std::lock_guard guard(inventoryLock);
     auto [it, inserted] = held.try_emplace(bot->GetGUID());
     if (!inserted)
@@ -432,9 +453,6 @@ void CancelLoot(Player* bot)
 
 bool ExecuteLoot(Order const& order, Player* sender, std::vector<Player*> const& bots)
 {
-    for (Player* bot : bots)
-        RestoreLoot(bot);
-
     if (order.Action == Kind::Give)
         return StartGive(order, sender, bots);
     if (order.Action != Kind::Gather && order.Action != Kind::Open && order.Action != Kind::Loot)

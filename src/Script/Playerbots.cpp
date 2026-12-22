@@ -556,6 +556,11 @@ public:
         LOG_INFO("server.loading", "Load Playerbots Config...");
 
         sPlayerbotAIConfig.Initialize();
+        if (sPlayerbotAIConfig.Enabled && sPlayerbotAIConfig.PartyOrdersEnabled)
+        {
+            PartyOrders::IndexSavedLoot();
+            LOG_INFO("server.loading", "Playerbots: local party orders enabled (up to 4 bots)");
+        }
 
         LOG_INFO("server.loading", ">> Loaded playerbots config in {} ms", GetMSTimeDiffToNow(oldMSTime));
         LOG_INFO("server.loading", " ");

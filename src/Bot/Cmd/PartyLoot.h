@@ -15,6 +15,8 @@ class WorldPacket;
 namespace PartyOrders
 {
 void CancelLoot(Player* bot);
+void IndexSavedLoot();
+void RestoreSavedLoot(Player* bot);
 void RestoreLoot(Player* bot);
 bool IsOrderedLoot(Player* bot, ObjectGuid source);
 void KeepLoot(Player* bot, Item* item, uint32 count, ObjectGuid source);
