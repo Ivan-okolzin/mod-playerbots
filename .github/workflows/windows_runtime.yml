@@ -71,7 +71,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 43a6f144c8b881d1f2df295724f0f6147a75228c
+          ref: a1df52d52999916829f82c98f0236f74aa58e157
           path: a/modules/mod-playerbots
 
       - name: Checkout compatibility patch
