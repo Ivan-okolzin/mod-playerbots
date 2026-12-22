@@ -5,6 +5,8 @@
  */
 
 #include "Playerbots.h"
+#include "PartyLoot.h"
+#include "PartyOrders.h"
 #include "BattleGroundTactics.h"
 #include "BattlefieldScript.h"
 #include "Channel.h"
@@ -140,6 +142,7 @@ class PlayerbotsPlayerScript : public PlayerScript
 public:
     PlayerbotsPlayerScript() : PlayerScript("PlayerbotsPlayerScript", {
         PLAYERHOOK_ON_LOGIN,
+        PLAYERHOOK_ON_LOOT_ITEM,
         PLAYERHOOK_ON_BEFORE_LOGOUT,
         PLAYERHOOK_ON_AFTER_UPDATE,
         PLAYERHOOK_ON_CREATURE_KILL_CREDIT,
@@ -182,8 +185,15 @@ public:
         }
     }
 
+    void OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid source) override
+    {
+        if (sPlayerbotAIConfig.PartyOrdersEnabled)
+            PartyOrders::KeepLoot(player, item, count, source);
+    }
+
     void OnPlayerBeforeLogout(Player* player) override
     {
+        PartyOrders::Logout(player);
         if (PlayerbotMgr* playerbotMgr = GET_PLAYERBOT_MGR(player))
         {
             PlayerbotAI* botAI = PlayerbotsMgr::instance().GetPlayerbotAI(player);
@@ -287,6 +297,9 @@ public:
             return true;
         }
 
+        if (PartyOrders::Handle(player, type, msg, nullptr, receiver))
+            return true;
+
         botAI->HandleCommand(type, msg, player);
 
         // hotfix; otherwise the server will crash when whispering logout
@@ -302,6 +315,9 @@ public:
     {
         // Addon traffic (DBM, Carbonite, ...) is no bot command; its text used to trigger item commands like trade.
         if (lang == LANG_ADDON)
+            return true;
+
+        if (PartyOrders::Handle(player, type, msg, group, nullptr))
             return true;
 
         for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
@@ -434,7 +450,7 @@ public:
 
         PlayerbotAI* botAI = PlayerbotsMgr::instance().GetPlayerbotAI(player);
 
-        if (botAI != nullptr)
+        if (botAI != nullptr && !PartyOrders::HandleGivePacket(player, packet))
             botAI->HandleBotOutgoingPacket(packet);
 
         if (PlayerbotMgr* playerbotMgr = GET_PLAYERBOT_MGR(player))
@@ -558,12 +574,14 @@ public:
         PlayerbotHolder::UpdatePendingLogins();  // Headless sessions whose login holder is in flight
         sRandomPlayerbotMgr.UpdateSessions();  // Per-bot packet queues, world thread only
         PlayerbotWorldThreadProcessor::instance().Update(diff);
+        PartyOrders::Update(diff);
         sRandomPlayerbotMgr.UpdateAI(diff);  // World thread only
     }
 
     // Runs before the sessions are kicked on server shutdown
     void OnShutdown() override
     {
+        PartyOrders::Shutdown();
         LOG_INFO("playerbots", "Logging out all bots...");
         sRandomPlayerbotMgr.LogoutAllBots();
         PlayerbotHolder::ClearPendingLogins();

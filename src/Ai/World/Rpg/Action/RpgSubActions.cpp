@@ -13,6 +13,7 @@
 #include "GuildCreateActions.h"
 #include "LastMovementValue.h"
 #include "MovementActions.h"
+#include "PartyLoot.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "PossibleRpgTargetsValue.h"
@@ -404,6 +405,9 @@ std::vector<Item*> RpgTradeUsefulAction::CanGiveItems(GuidPosition guidPosition)
 
 bool RpgTradeUsefulAction::Execute(Event /*event*/)
 {
+    if (PartyOrders::IsGiving(bot))
+        return false;
+
     GuidPosition guidP = AI_VALUE(GuidPosition, "rpg target");
 
     Player* player = guidP.GetPlayer();

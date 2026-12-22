@@ -5,9 +5,27 @@
  */
 
 #include "DpsTargetValue.h"
+#include "AttackersValue.h"
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
 #include "Strategy.h"
+
+namespace
+{
+Unit* GetPartyFocus(PlayerbotAI* botAI, GuidSet const& exclusions)
+{
+    ObjectGuid const guid(botAI->GetAiObjectContext()->PartyFocus.load());
+    if (!guid || exclusions.contains(guid))
+        return nullptr;
+
+    Unit* target = botAI->GetUnit(guid);
+    Player* bot = botAI->GetBot();
+    return target && target->IsInCombat() && bot->IsValidAttackTarget(target) &&
+                   AttackersValue::IsValidTarget(target, bot)
+               ? target
+               : nullptr;
+}
+}
 
 class FindMaxThreatGapTargetStrategy : public FindTargetStrategy
 {
@@ -273,6 +291,9 @@ protected:
 Unit* DpsTargetValue::Calculate()
 {
     GuidSet const exclusions = GatherStrategyTargetExclusions(botAI, TargetValueExclusionType::DpsTarget);
+    if (Unit* target = GetPartyFocus(botAI, exclusions))
+        return target;
+
     Unit* rti = RtiTargetValue::Calculate();
     if (rti && exclusions.find(rti->GetGUID()) == exclusions.end())
         return rti;
@@ -323,6 +344,9 @@ protected:
 Unit* DpsAoeTargetValue::Calculate()
 {
     GuidSet const exclusions = GatherStrategyTargetExclusions(botAI, TargetValueExclusionType::DpsTarget);
+    if (Unit* target = GetPartyFocus(botAI, exclusions))
+        return target;
+
     Unit* rti = RtiTargetValue::Calculate();
     if (rti && exclusions.find(rti->GetGUID()) == exclusions.end())
         return rti;

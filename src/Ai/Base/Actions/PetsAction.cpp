@@ -406,6 +406,9 @@ bool TogglePetSpellAutoCastAction::Execute(Event /*event*/)
 
 bool PetAttackAction::Execute(Event /*event*/)
 {
+    if (context->PartyHoldFire)
+        return false;
+
     Guardian* pet = bot->GetGuardianPet();
     if (!pet)
         return false;

@@ -188,6 +188,8 @@ public:
 
     // chat
     bool RandomBotTalk;
+    bool PartyOrdersEnabled = false;
+    bool PartyOrdersMetrics = false;
     bool RandomBotEmote;
     bool RandomBotSuggestDungeons;
     bool EnableBroadcasts;

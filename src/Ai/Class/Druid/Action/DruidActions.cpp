@@ -7,6 +7,7 @@
 #include "DruidActions.h"
 #include "AoeValues.h"
 #include "Event.h"
+#include "PartyOrders.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
 #include "TargetValue.h"
@@ -208,7 +209,7 @@ std::vector<NextAction> CastRebirthAction::getPrerequisites()
 
 bool CastRebirthAction::isUseful()
 {
-    return CastSpellAction::isUseful() &&
+    return !PartyOrders::Managed(bot) && CastSpellAction::isUseful() &&
            AI_VALUE2(float, "distance", GetTargetName()) <= sPlayerbotAIConfig.SpellDistance;
 }
 

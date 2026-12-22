@@ -11,6 +11,7 @@
 #include "ItemPackets.h"
 #include "ItemUsageValue.h"
 #include "LootObjectStack.h"
+#include "PartyLoot.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
@@ -153,7 +154,7 @@ bool UseItemAction::UseItemOnItem(Item* item, Item* itemTarget) { return UseItem
 
 bool UseItemAction::UseItem(Item* item, ObjectGuid goGuid, Item* itemTarget, Unit* unitTarget)
 {
-    if (bot->CanUseItem(item) != EQUIP_ERR_OK)
+    if (!item || PartyOrders::IsKeptLoot(bot, item->GetEntry()) || bot->CanUseItem(item) != EQUIP_ERR_OK)
         return false;
 
     if (bot->IsNonMeleeSpellCast(false))

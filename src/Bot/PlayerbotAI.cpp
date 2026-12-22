@@ -6,6 +6,7 @@
 
 #include "PlayerbotAI.h"
 #include "TankOrder.h"
+#include "PartyOrders.h"
 #include "AiFactory.h"
 #include "BudgetValues.h"
 #include "ChannelMgr.h"
@@ -1315,7 +1316,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
                         return;
                 }
 
-                if (chanName == "World")
+                if (chanName == "World" || PartyOrders::SuppressReply(bot, guid1, msgtype, message))
                     return;
 
                 // do not reply to self but always try to reply to real player
@@ -3766,7 +3767,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget)
         return false;
 
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
-    if (!spellInfo)
+    if (!spellInfo || (aiObjectContext->PartyHoldFire && !spellInfo->IsPositive()))
         return false;
 
     Pet* pet = bot->GetPet();
@@ -4063,6 +4064,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
 
     Pet* pet = bot->GetPet();
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+    if (!spellInfo || (aiObjectContext->PartyHoldFire && !spellInfo->IsPositive()))
+        return false;
+
     if (pet && pet->HasSpell(spellId))
     {
         bool autocast = false;

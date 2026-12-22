@@ -8,6 +8,7 @@
 #include "ChatHelper.h"
 #include "Event.h"
 #include "ItemUsageValue.h"
+#include "PartyLoot.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
 
@@ -304,6 +305,10 @@ bool CastRandomSpellAction::Execute(Event event)
 
 bool CraftRandomItemAction::AcceptSpell(SpellInfo const* spellInfo)
 {
+    for (int32 reagent : spellInfo->Reagent)
+        if (reagent > 0 && PartyOrders::IsKeptLoot(bot, uint32(reagent)))
+            return false;
+
     return spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_CREATE_ITEM && spellInfo->ReagentCount[EFFECT_0] > 0 &&
            spellInfo->SchoolMask == 0;
 }

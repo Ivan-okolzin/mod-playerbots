@@ -55,6 +55,9 @@ bool AttackMyTargetAction::Execute(Event /*event*/)
 
 bool AttackAction::Attack(Unit* target, bool /*with_pet*/ /*true*/)
 {
+    if (context->PartyHoldFire)
+        return false;
+
     if (!target)
     {
         if (verbose)

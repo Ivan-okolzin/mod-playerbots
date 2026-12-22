@@ -10,6 +10,7 @@
 #include "GuildTaskMgr.h"
 #include "ItemUsageValue.h"
 #include "ItemVisitors.h"
+#include "PartyLoot.h"
 #include "PlayerbotMgr.h"
 #include "PlayerbotSecurity.h"
 #include "PlayerbotTextMgr.h"
@@ -19,7 +20,7 @@
 
 bool TradeStatusAction::Execute(Event event)
 {
-    if (IsSelfBot(bot))
+    if (IsSelfBot(bot) || PartyOrders::IsGiving(bot))
         return false;
 
     if (!bot->GetSession())

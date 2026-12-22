@@ -98,6 +98,9 @@ bool PullRequestAction::Execute(Event event)
 
 Unit* PullMyTargetAction::GetPullTarget(Event event)
 {
+    if (event.GetSource() == "party pull")
+        return botAI->GetUnit(event.getObject());
+
     Player* requester = event.getOwner() ? event.getOwner() : GetMaster();
     if (event.GetSource() == "attack anything")
         return botAI->GetCreature(event.getObject());

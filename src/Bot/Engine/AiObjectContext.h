@@ -14,6 +14,7 @@
 #include "Strategy.h"
 #include "Trigger.h"
 #include "Value.h"
+#include <atomic>
 #include <sstream>
 #include <string>
 
@@ -70,6 +71,13 @@ public:
     void Load(std::vector<std::string> data);
 
     std::vector<std::string> performanceStack;
+
+    // The world thread owns orders. Map-thread actions only read these per-bot gates.
+    std::atomic<bool> PartyHoldFire{false};
+    std::atomic<bool> PartyHoldPosition{false};
+    std::atomic<bool> PartyManualMovement{false};
+    std::atomic<uint64> PartyFocus{0};
+    std::atomic<bool> PartyResurrecting{false};
 
     static void BuildAllSharedContexts();
 

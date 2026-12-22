@@ -2636,6 +2636,12 @@ Playerbots.EnableAutoTradeOnItemMention = 1
 
 # Enable bots talking (say / yell / general chatting / lfg)
 Playerbots.RandomBotTalk = 1
+
+# Russian party and whisper orders for up to four bots controlled by the sender.
+# Local recognition only. Does not enable chat generation or any network service.
+Playerbots.PartyOrders.Enabled = 0
+# Aggregate counts only, without player identifiers, targets or message text.
+Playerbots.PartyOrders.Metrics = 0
 # Enable bots emoting
 Playerbots.RandomBotEmote = 0
 # Enable randombots suggesting dungeons in chat

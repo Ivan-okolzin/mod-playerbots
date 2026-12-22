@@ -14,6 +14,7 @@
 #include "ItemUsageValue.h"
 #include "LootObjectStack.h"
 #include "LootStrategyValue.h"
+#include "PartyLoot.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotSpellRepository.h"
 #include "Playerbots.h"
@@ -422,6 +423,7 @@ bool StoreLootAction::Execute(Event event)
         // bot->GetSession()->HandleLootMoneyOpcode(packet);
     }
 
+    bool const ordered = PartyOrders::IsOrderedLoot(bot, guid);
     for (uint8 i = 0; i < items; ++i)
     {
         uint32 itemid;
@@ -440,7 +442,7 @@ bool StoreLootAction::Execute(Event event)
         if (lootslot_type != LOOT_SLOT_TYPE_ALLOW_LOOT && lootslot_type != LOOT_SLOT_TYPE_OWNER)
             continue;
 
-        if (loot_type != LOOT_SKINNING && !IsLootAllowed(itemid, botAI))
+        if (!ordered && loot_type != LOOT_SKINNING && !IsLootAllowed(itemid, botAI))
             continue;
 
         ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
@@ -448,7 +450,7 @@ bool StoreLootAction::Execute(Event event)
             continue;
 
         // Skip loot that isn't useful when bags are nearly full.
-        if (!IsRealPlayer(botAI->GetMaster()) && AI_VALUE(uint8, "bag space") > 80)
+        if (!ordered && !IsRealPlayer(botAI->GetMaster()) && AI_VALUE(uint8, "bag space") > 80)
         {
             ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", itemid);
             bool const isUsefulItem = proto->StartQuest ||

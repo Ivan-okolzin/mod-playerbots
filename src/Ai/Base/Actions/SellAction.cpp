@@ -13,6 +13,7 @@
 #include "ItemPackets.h"
 #include "ItemUsageValue.h"
 #include "ItemVisitors.h"
+#include "PartyLoot.h"
 #include "Playerbots.h"
 
 class SellItemsVisitor : public IterateItemsVisitor
@@ -174,7 +175,7 @@ uint32 SellAction::GetQuestItemRequirement(uint32 itemId)
 
 void SellAction::Sell(Item* item, bool force)
 {
-    if (!item)
+    if (!item || PartyOrders::IsKeptLoot(bot, item->GetEntry()))
         return;
 
     std::ostringstream out;

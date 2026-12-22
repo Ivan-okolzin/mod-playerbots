@@ -9,10 +9,14 @@
 #include "Event.h"
 #include "ItemCountValue.h"
 #include "ItemVisitors.h"
+#include "PartyLoot.h"
 #include "PlayerbotAI.h"
 
 bool TradeAction::Execute(Event event)
 {
+    if (PartyOrders::IsGiving(bot))
+        return false;
+
     std::string const text = event.getParam();
 
     // If text starts with any excluded prefix, don't process it further.
@@ -66,7 +70,7 @@ bool TradeAction::Execute(Event event)
     uint32 traded = 0;
     for (Item* item : found)
     {
-        if (!bot->GetTrader() || item->IsInTrade())
+        if (!bot->GetTrader() || item->IsInTrade() || PartyOrders::IsKeptLoot(bot, item->GetEntry()))
             continue;
 
         int8 slot = item->CanBeTraded() ? -1 : TRADE_SLOT_NONTRADED;

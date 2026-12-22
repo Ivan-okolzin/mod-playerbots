@@ -44,6 +44,9 @@ private:
 
 Unit* PartyMemberToResurrect::Calculate()
 {
+    if (botAI->GetAiObjectContext()->PartyResurrecting)
+        return nullptr;
+
     Battleground* bg = bot->GetBattleground();
     if (bg && bg->GetBgTypeID(true) == BATTLEGROUND_WS)
         return nullptr;

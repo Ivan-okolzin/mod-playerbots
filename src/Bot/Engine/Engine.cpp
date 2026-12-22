@@ -6,7 +6,10 @@
 
 #include "Engine.h"
 #include "Action.h"
+#include "AttackAction.h"
 #include "Event.h"
+#include "FollowActions.h"
+#include "GenericSpellActions.h"
 #include "PerfMonitor.h"
 #include "Playerbots.h"
 #include "Queue.h"
@@ -207,6 +210,9 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
 
             if (action->isPossible() && relevance > 0)
             {
+                if (aiObjectContext->PartyHoldPosition)
+                    action->setRelevance(relevance);
+
                 if (!skipPrerequisites)
                 {
                     LogAction("A:%s - PREREQ", action->getName().c_str());
@@ -595,6 +601,30 @@ bool Engine::ListenAndExecute(Action* action, Event event)
         LOG_ERROR("playerbots", "Action is nullptr");
 
         return actionExecuted;
+    }
+
+    // Keep emergency movement and raid positioning available during a manual stay.
+    if (aiObjectContext->PartyManualMovement && action->getRelevance() < ACTION_RAID &&
+        (dynamic_cast<FollowAction*>(action) ||
+         (aiObjectContext->PartyHoldPosition && dynamic_cast<MovementAction*>(action) &&
+          !dynamic_cast<AttackAction*>(action))))
+        return false;
+
+    if (aiObjectContext->PartyResurrecting && dynamic_cast<ResurrectPartyMemberAction*>(action))
+        return false;
+
+    if (aiObjectContext->PartyHoldFire)
+    {
+        if (dynamic_cast<AttackAction*>(action))
+            return false;
+
+        if (auto* cast = dynamic_cast<CastSpellAction*>(action))
+        {
+            uint32 const id = aiObjectContext->GetValue<uint32>("spell id", cast->getSpell())->Get();
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
+            if (!info || !info->IsPositive())
+                return false;
+        }
     }
 
     if (actionExecutionListeners.Before(action, event))

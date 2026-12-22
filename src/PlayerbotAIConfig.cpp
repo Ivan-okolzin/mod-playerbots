@@ -320,6 +320,10 @@ bool PlayerbotAIConfig::Initialize()
     //////////////////////////// CHAT
     EnableBroadcasts = sConfigMgr->GetOption<bool>("Playerbots.EnableBroadcasts", true);
     RandomBotTalk = sConfigMgr->GetOption<bool>("Playerbots.RandomBotTalk", false);
+    PartyOrdersEnabled = sConfigMgr->GetOption<bool>("Playerbots.PartyOrders.Enabled", false, false);
+    PartyOrdersMetrics = sConfigMgr->GetOption<bool>("Playerbots.PartyOrders.Metrics", false, false);
+    LOG_INFO("playerbots", "Party orders: {}, embedded Russian intent model, no network requests",
+             PartyOrdersEnabled ? "enabled" : "disabled");
     RandomBotEmote = sConfigMgr->GetOption<bool>("Playerbots.RandomBotEmote", false);
     RandomBotSuggestDungeons = sConfigMgr->GetOption<bool>("Playerbots.RandomBotSuggestDungeons", true);
     RandomBotSayWithoutMaster = sConfigMgr->GetOption<bool>("Playerbots.RandomBotSayWithoutMaster", false);
