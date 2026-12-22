@@ -71,7 +71,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: a1df52d52999916829f82c98f0236f74aa58e157
+          ref: e21bcf672dac65fb7fced607e20f94b7296b3c57
           path: a/modules/mod-playerbots
 
       - name: Checkout compatibility patch
@@ -236,6 +236,15 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           arch: x64
+
+      - name: Test party orders
+        shell: pwsh
+        working-directory: C:\ac\modules\mod-playerbots
+        run: |
+          cl.exe /nologo /EHsc /std:c++20 /utf-8 /O2 /DPARTY_ORDERS_STANDALONE src\Bot\Cmd\PartyLanguage.cpp tests\PartyOrdersTest.cpp /Fe:party-orders-test.exe
+          if ($LASTEXITCODE) { throw 'Party orders test compilation failed' }
+          .\party-orders-test.exe
+          if ($LASTEXITCODE) { throw 'Party orders regression' }
 
       - name: Build
         shell: bash
@@ -413,6 +422,9 @@ jobs:
           $world = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path worldserver.exe).Path))
           foreach ($file in 'modules/mod-junk-to-gold.conf.dist','modules/individualProgression.conf.dist','modules/mod_ale.conf.dist','lua_scripts/extensions/ObjectVariables.ext','lua_scripts/extensions/_Misc.ext') {
             if (!(Test-Path $file -PathType Leaf)) { throw "Missing runtime file $file" }
+          }
+          foreach ($key in 'Playerbots.PartyOrders.Enabled','Playerbots.PartyOrders.Metrics','local party orders enabled') {
+            if (!$world.Contains($key)) { throw "Missing party order handler $key" }
           }
           foreach ($key in 'IndividualProgression.Enable','mod-individual-progression','npc_ipp_we','npc_mod_war_effort_quartermaster','gobject_ipp_si','npc_ipp_wotlk_icc','npc_ipp_tbc','boss_kelthuzad_40','boss_onyxia_40') {
             if (!$world.Contains($key)) { throw "Missing IPP handler $key" }
