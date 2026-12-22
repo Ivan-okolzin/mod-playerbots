@@ -1961,7 +1961,7 @@ public:
     bool Visit(Item* item) override
     {
         uint32 id = item->GetTemplate()->ItemId;
-        if (PartyOrders::IsKeptLoot(bot, id))
+        if (item->IsNotEmptyBag() || PartyOrders::IsKeptLoot(bot, id))
             return true;
         if (CanKeep(id))
         {
@@ -2909,7 +2909,8 @@ void PlayerbotFactory::InitBags(bool destroyOld)
     {
         uint32 newItemId = 51809;
         Item* old_bag = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        if (old_bag && old_bag->GetTemplate()->ItemId == newItemId)
+        // DestroyItem also destroys the contents, including stacks kept for the player.
+        if (old_bag && (old_bag->GetTemplate()->ItemId == newItemId || old_bag->IsNotEmptyBag()))
             continue;
 
         uint16 dest;
