@@ -1,14 +1,14 @@
 {
-  "module": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
-  "workflow": "0659005c985853c022db8c231ba4916330b84caf",
+  "module": "e21bcf672dac65fb7fced607e20f94b7296b3c57",
+  "workflow": "eec25ed4fbbf5f44ac3cee1e36b05e92dca39e4f",
   "installed": "133a2b10a90b8679e3ae7768dfeadfee1a1e0b90",
   "agents": [
     {
       "name": "Основной реалм",
-      "task": "Возврат 18 функций репака",
-      "event": "Готово на ASUS. Восстановлены 17 модулей и распределение уровней в Playerbots. Проверены прогресс и состав рейда. Для полётов в старом мире перезапустите клиент с патчем.",
-      "active": false,
-      "time": "2026-12-21T19:52:37+05:00"
+      "task": "Команды четырём ботам в группе",
+      "event": "Проверяем распознавание 18 команд и собираем комплект. На ASUS продолжает работать версия 1.0.8.",
+      "active": true,
+      "time": "2026-12-22T19:48:59+05:00"
     }
   ],
   "target": "main",
@@ -82,5 +82,6 @@
     "mod-guildhouse": "84cb524eb39910c6253774ab989f6ef9bd1b0810d7a38e9bb3ec1db0d9bad8b3",
     "mod-player-bot-guildhouse": "d3e7eb5d6a90f54394e614bda997b25f3730969babba48721a61cbe405a63302",
     "mod-quest-loot-party": "eac6c3afcfd0ba8540b456640451d31b45f872dddb9a0d4a989e1f50edbda62c"
-  }
+  },
+  "status": "Сборка Windows"
 }
