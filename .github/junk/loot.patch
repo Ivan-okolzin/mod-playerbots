@@ -1,14 +1,14 @@
 diff --git a/src/junk_to_gold.cpp b/src/junk_to_gold.cpp
-index 4be5925..d1b7223 100644
+index 4be5925..8d180eb 100644
 --- a/src/junk_to_gold.cpp
 +++ b/src/junk_to_gold.cpp
-@@ -1,55 +1,49 @@
+@@ -1,55 +1,53 @@
  #include "junk_to_gold.h"
 +#include "ObjectAccessor.h"
 +#include "ObjectMgr.h"
  
- void JunkToGold::OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid /*lootguid*/)
- {
+-void JunkToGold::OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid /*lootguid*/)
+-{
 -    if(IsEnabled)
 -    {
 -        if (!item || !item->GetTemplate())
@@ -23,9 +23,12 @@ index 4be5925..d1b7223 100644
 -            LOG_INFO("junktogold", "Player {} looted Quest Item: {} (Count: {})", player->GetName(), item->GetTemplate()->Name1, count);
 -    }
 -}
--
++// This runtime links Playerbots statically. Explicitly gathered loot belongs in the bot's bags.
++bool PlayerbotKeepOrderedLoot(Player* player, ObjectGuid lootguid);
+ 
 -void JunkToGold::OnPlayerQuestRewardItem(Player* player, Item* item, uint32 count)
--{
++void JunkToGold::OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid lootguid)
+ {
 -    if(IsEnabled)
 -    {
 -        if (!item || !item->GetTemplate())
@@ -42,7 +45,8 @@ index 4be5925..d1b7223 100644
 +    ItemTemplate const* proto = item->GetTemplate();
 +    if (!proto || proto->Quality != ITEM_QUALITY_POOR || !proto->SellPrice || proto->StartQuest ||
 +        proto->Class == ITEM_CLASS_QUEST || proto->Bonding == BIND_QUEST_ITEM ||
-+        skipItemsID.contains(proto->ItemId) || skipItems.contains({proto->Class, proto->SubClass}))
++        skipItemsID.contains(proto->ItemId) || skipItems.contains({proto->Class, proto->SubClass}) ||
++        PlayerbotKeepOrderedLoot(player, lootguid))
 +        return;
 +
 +    // Other loot listeners still use the item. Resolve the same stack on the next player update.
@@ -94,7 +98,7 @@ index 4be5925..d1b7223 100644
          }
      }
  
-@@ -58,34 +52,12 @@ bool JunkToGold::IsQuestItem(Player* player, Item* item)
+@@ -58,34 +56,12 @@ bool JunkToGold::IsQuestItem(Player* player, Item* item)
  
  void JunkToGold::Process(Player* player, Item* item, uint32 count)
  {
