@@ -52,6 +52,7 @@ struct Route
 
 // Only the world update advances routes. Loot and inventory hooks also run on map threads.
 std::map<ObjectGuid, Route> routes;
+std::map<ObjectGuid, ObjectGuid> closingWindows;
 std::mutex inventoryLock;
 std::map<ObjectGuid, ObjectGuid> sources;
 using Counts = std::map<uint32, uint32>;
@@ -85,6 +86,19 @@ void SetSource(ObjectGuid bot, ObjectGuid source)
         sources[bot] = source;
     else
         sources.erase(bot);
+}
+
+// Autostore and loot release packets can still be queued when combat cancels a route.
+// Retain the exact source only until that loot window closes.
+void EndSource(Player* bot, ObjectGuid guid)
+{
+    if (bot && IsOrderedLoot(bot, bot->GetLootGUID()))
+        closingWindows[guid] = bot->GetLootGUID();
+    else
+    {
+        closingWindows.erase(guid);
+        SetSource(guid, ObjectGuid::Empty);
+    }
 }
 
 bool Available(Player* bot, Player* sender)
@@ -328,7 +342,7 @@ bool Advance(Player* bot, Route& route)
         return true;
 
     ReleaseStop(bot, route);
-    SetSource(bot->GetGUID(), ObjectGuid::Empty);
+    EndSource(bot, bot->GetGUID());
     route.Stops.pop_front();
     route.Started = false;
     route.Deadline = Clock::now() + ApproachLimit;
@@ -447,7 +461,7 @@ void CancelLoot(Player* bot)
         return;
 
     ReleaseStop(bot, it->second);
-    SetSource(it->first, ObjectGuid::Empty);
+    EndSource(bot, it->first);
     routes.erase(it);
 }
 
@@ -518,6 +532,17 @@ bool ExecuteLoot(Order const& order, Player* sender, std::vector<Player*> const&
 
 void UpdateLoot()
 {
+    for (auto it = closingWindows.begin(); it != closingWindows.end();)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(it->first);
+        if (bot && bot->GetLootGUID() == it->second)
+        {
+            ++it;
+            continue;
+        }
+        SetSource(it->first, ObjectGuid::Empty);
+        it = closingWindows.erase(it);
+    }
     for (auto it = routes.begin(); it != routes.end();)
     {
         Player* bot = ObjectAccessor::FindPlayer(it->first);
@@ -527,7 +552,7 @@ void UpdateLoot()
             continue;
         }
         ReleaseStop(bot, it->second);
-        SetSource(it->first, ObjectGuid::Empty);
+        EndSource(bot, it->first);
         it = routes.erase(it);
     }
     UpdateGive();
